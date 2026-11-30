@@ -3,9 +3,10 @@ pragma solidity >=0.8.7 <0.9.0;
 
 import "celo-foundry-8/Test.sol";
 import "@celo-contracts-8/common/PriceFeedOracleAdapter.sol";
+import "@celo-contracts-8/common/interfaces/adapters/IChainlinkPriceFeed.sol";
 import { IProxy } from "@celo-contracts/common/interfaces/IProxy.sol";
 
-contract MockAggregator is IPriceFeed {
+contract MockAggregator is IChainlinkPriceFeed {
   uint8 public decimals;
   int256 public answer;
   uint256 public updatedAt;

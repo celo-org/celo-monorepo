@@ -8,22 +8,7 @@ import "./Initializable.sol";
 import "./interfaces/ICeloVersionedContract.sol";
 import "./interfaces/IOracle.sol";
 import "./interfaces/IPriceFeedOracleAdapterInitializer.sol";
-
-// Chainlink's AggregatorV3Interface.
-interface IPriceFeed {
-  function decimals() external view returns (uint8);
-
-  function latestRoundData()
-    external
-    view
-    returns (
-      uint80 roundId,
-      int256 answer,
-      uint256 startedAt,
-      uint256 updatedAt,
-      uint80 answeredInRound
-    );
-}
+import "./interfaces/adapters/IChainlinkPriceFeed.sol";
 
 /**
  * @title PriceFeedOracleAdapter
@@ -79,7 +64,7 @@ contract PriceFeedOracleAdapter is
     for (uint256 i = 0; i < newFeeds.length; i++) {
       if (newFeeds[i].aggregator == address(0)) revert ZeroAggregator();
       Feed memory newFeed = newFeeds[i];
-      newFeed.decimals = IPriceFeed(newFeed.aggregator).decimals();
+      newFeed.decimals = IChainlinkPriceFeed(newFeed.aggregator).decimals();
       feeds[token].push(newFeed);
     }
 
@@ -114,7 +99,7 @@ contract PriceFeedOracleAdapter is
 
     numerator = RATE_DENOMINATOR;
     for (uint256 i = 0; i < tokenFeeds.length; i++) {
-      (, int256 answer, , , ) = IPriceFeed(tokenFeeds[i].aggregator).latestRoundData();
+      (, int256 answer, , , ) = IChainlinkPriceFeed(tokenFeeds[i].aggregator).latestRoundData();
       if (answer <= 0) return (0, RATE_DENOMINATOR);
 
       uint256 price = uint256(answer);
