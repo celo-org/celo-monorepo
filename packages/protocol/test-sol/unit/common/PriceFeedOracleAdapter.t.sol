@@ -3,6 +3,7 @@ pragma solidity >=0.8.7 <0.9.0;
 
 import "celo-foundry-8/Test.sol";
 import "@celo-contracts-8/common/PriceFeedOracleAdapter.sol";
+import { IProxy } from "@celo-contracts/common/interfaces/IProxy.sol";
 
 contract MockAggregator is IPriceFeed {
   uint8 public decimals;
@@ -36,7 +37,8 @@ contract PriceFeedOracleAdapterBase is Test {
   function setUp() public virtual {
     vm.warp(1_800_000_000);
     nonOwner = actor("nonOwner");
-    adapter = new PriceFeedOracleAdapter();
+    adapter = new PriceFeedOracleAdapter(true);
+    adapter.initialize();
     celoUsd = new MockAggregator(8, 6_000_000); // 0.06 USD per CELO
     eurUsd = new MockAggregator(8, 120_000_000); // 1.20 USD per EUR
   }
@@ -63,6 +65,103 @@ contract PriceFeedOracleAdapterBase is Test {
     feeds = new PriceFeedOracleAdapter.Feed[](2);
     feeds[0] = a;
     feeds[1] = b;
+  }
+}
+
+contract PriceFeedOracleAdapterTest_initialize is PriceFeedOracleAdapterBase {
+  function test_ShouldSetOwnerToInitializer() public {
+    assertEq(adapter.owner(), address(this));
+    assertTrue(adapter.initialized());
+  }
+
+  function test_Reverts_WhenInitializedTwice() public {
+    vm.expectRevert("contract already initialized");
+    adapter.initialize();
+  }
+
+  function test_Reverts_WhenInitializingImplementation() public {
+    PriceFeedOracleAdapter implementation = new PriceFeedOracleAdapter(false);
+    vm.expectRevert("contract already initialized");
+    implementation.initialize();
+  }
+
+  function test_ShouldReturnVersionNumber() public {
+    (uint256 storageVersion, uint256 major, uint256 minor, uint256 patch) = adapter
+      .getVersionNumber();
+    assertEq(storageVersion, 1);
+    assertEq(major, 1);
+    assertEq(minor, 0);
+    assertEq(patch, 0);
+  }
+}
+
+// PriceFeedOracleAdapterProxy is a Solidity 0.5 contract built by the solc05 profile into
+// out-solc-0.5, so run `FOUNDRY_PROFILE=solc05 forge build` before this test.
+contract PriceFeedOracleAdapterTest_behindProxy is PriceFeedOracleAdapterBase {
+  address proxyOwner;
+  PriceFeedOracleAdapter implementation;
+  PriceFeedOracleAdapter proxied;
+
+  function setUp() public override {
+    super.setUp();
+    proxyOwner = actor("proxyOwner");
+    implementation = new PriceFeedOracleAdapter(false);
+
+    bytes memory proxyInitCode = vm.getCode(
+      "out-solc-0.5/PriceFeedOracleAdapterProxy.sol/PriceFeedOracleAdapterProxy.json"
+    );
+    address proxyAddress;
+    vm.prank(proxyOwner);
+    assembly {
+      proxyAddress := create(0, add(proxyInitCode, 0x20), mload(proxyInitCode))
+    }
+    require(proxyAddress != address(0), "proxy deployment failed");
+
+    vm.prank(proxyOwner);
+    IProxy(proxyAddress)._setAndInitializeImplementation(
+      address(implementation),
+      abi.encodeWithSelector(PriceFeedOracleAdapter.initialize.selector)
+    );
+    proxied = PriceFeedOracleAdapter(proxyAddress);
+  }
+
+  function test_ShouldInitializeThroughProxy() public {
+    assertEq(IProxy(address(proxied))._getImplementation(), address(implementation));
+    assertEq(proxied.owner(), proxyOwner);
+    assertTrue(proxied.initialized());
+  }
+
+  function test_Reverts_WhenInitializedAgainThroughProxy() public {
+    vm.expectRevert("contract already initialized");
+    proxied.initialize();
+  }
+
+  function test_ShouldKeepFeedsInProxyStorage() public {
+    vm.prank(proxyOwner);
+    proxied.setFeeds(token, one(feed(celoUsd, false)));
+
+    (uint256 numerator, uint256 denominator) = proxied.getExchangeRate(token);
+    assertEq(numerator, 0.06e24);
+    assertEq(denominator, 1e24);
+    assertEq(implementation.getFeeds(token).length, 0);
+  }
+
+  function test_ShouldKeepStateAcrossUpgrade() public {
+    vm.prank(proxyOwner);
+    proxied.setFeeds(token, one(feed(celoUsd, false)));
+
+    PriceFeedOracleAdapter newImplementation = new PriceFeedOracleAdapter(false);
+    vm.prank(proxyOwner);
+    (bool success, ) = address(proxied).call(
+      abi.encodeWithSignature("_setImplementation(address)", address(newImplementation))
+    );
+    assertTrue(success);
+    assertEq(IProxy(address(proxied))._getImplementation(), address(newImplementation));
+
+    assertEq(proxied.owner(), proxyOwner);
+    assertEq(proxied.getFeeds(token).length, 1);
+    (uint256 numerator, ) = proxied.getExchangeRate(token);
+    assertEq(numerator, 0.06e24);
   }
 }
 

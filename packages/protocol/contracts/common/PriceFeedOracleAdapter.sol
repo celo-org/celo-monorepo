@@ -4,7 +4,10 @@ pragma solidity >=0.8.7 <0.9.0;
 import "@openzeppelin/contracts8/access/Ownable.sol";
 import "@openzeppelin/contracts8/utils/math/Math.sol";
 
+import "./Initializable.sol";
+import "./interfaces/ICeloVersionedContract.sol";
 import "./interfaces/IOracle.sol";
+import "./interfaces/IPriceFeedOracleAdapterInitializer.sol";
 
 // Chainlink's AggregatorV3Interface.
 interface IPriceFeed {
@@ -28,7 +31,13 @@ interface IPriceFeed {
  * The rate is token per 1 CELO over 1e24. Like SortedOracles it serves the latest price
  * however old and a zero rate for a non-positive price; a token with no feeds reverts.
  */
-contract PriceFeedOracleAdapter is IOracle, Ownable {
+contract PriceFeedOracleAdapter is
+  IOracle,
+  IPriceFeedOracleAdapterInitializer,
+  ICeloVersionedContract,
+  Initializable,
+  Ownable
+{
   struct Feed {
     address aggregator;
     // Use 1 / price.
@@ -48,6 +57,19 @@ contract PriceFeedOracleAdapter is IOracle, Ownable {
   error ZeroAggregator();
   error TokenNotConfigured(address token);
   error ZeroRate();
+
+  /**
+   * @notice Sets initialized == true on implementation contracts.
+   * @param test Set to true to skip implementation initialization.
+   */
+  constructor(bool test) Initializable(test) {}
+
+  /**
+   * @notice Used in place of the constructor to allow the contract to be upgradable via proxy.
+   */
+  function initialize() external initializer {
+    _transferOwnership(msg.sender);
+  }
 
   /// @notice Replaces the feeds pricing a token; an empty list removes it.
   function setFeeds(address token, Feed[] calldata newFeeds) external onlyOwner {
@@ -70,6 +92,17 @@ contract PriceFeedOracleAdapter is IOracle, Ownable {
 
   function getFeeds(address token) external view returns (Feed[] memory) {
     return feeds[token];
+  }
+
+  /**
+   * @notice Returns the storage, major, minor, and patch version of the contract.
+   * @return Storage version of the contract.
+   * @return Major version of the contract.
+   * @return Minor version of the contract.
+   * @return Patch version of the contract.
+   */
+  function getVersionNumber() external pure returns (uint256, uint256, uint256, uint256) {
+    return (1, 1, 0, 0);
   }
 
   /// @notice Returns token per 1 CELO as numerator / RATE_DENOMINATOR.

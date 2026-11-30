@@ -117,6 +117,9 @@
     "./OdisPayments.json": {
       "default": "./dist/OdisPayments.json"
     },
+    "./PriceFeedOracleAdapter.json": {
+      "default": "./dist/PriceFeedOracleAdapter.json"
+    },
     "./Proxy.json": {
       "default": "./dist/Proxy.json"
     },
@@ -295,6 +298,11 @@
       "import": "./dist/esm/OdisPayments.js",
       "require": "./dist/cjs/OdisPayments.js",
       "types": "./dist/types/OdisPayments.d.ts"
+    },
+    "./PriceFeedOracleAdapter": {
+      "import": "./dist/esm/PriceFeedOracleAdapter.js",
+      "require": "./dist/cjs/PriceFeedOracleAdapter.js",
+      "types": "./dist/types/PriceFeedOracleAdapter.d.ts"
     },
     "./Proxy": {
       "import": "./dist/esm/Proxy.js",
