@@ -6,7 +6,6 @@
  * an environment.
  */
 
-
 export const celoRegistryAddress = '0x000000000000000000000000000000000000ce10'
 
 export enum CeloContractName {
@@ -41,6 +40,7 @@ export enum CeloContractName {
   LockedCelo = 'LockedCelo',
   CeloUnreleasedTreasury = 'CeloUnreleasedTreasury',
   OdisPayments = 'OdisPayments',
+  PriceFeedOracleAdapter = 'PriceFeedOracleAdapter',
   Random = 'Random',
   Reserve = 'Reserve',
   ReserveSpenderMultiSig = 'ReserveSpenderMultiSig',
