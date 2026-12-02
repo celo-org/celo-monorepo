@@ -22,6 +22,7 @@ contract MigrationsConstants is TestConstants {
     "GovernanceSlasher",
     "LockedGold", // TODO: eventually has to be renamed to LockedCelo
     "OdisPayments",
+    "PriceFeedOracleAdapter",
     "Registry",
     "ScoreManager",
     "SortedOracles",
