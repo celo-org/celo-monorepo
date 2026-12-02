@@ -32,6 +32,7 @@ contract PriceFeedOracleAdapter is
   }
 
   uint256 public constant RATE_DENOMINATOR = 1e24;
+  // Each feed is one external call per rate read; 2 are needed today, 4 leaves headroom.
   uint256 public constant MAX_FEEDS = 4;
 
   mapping(address => Feed[]) private feeds;
