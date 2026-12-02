@@ -518,6 +518,7 @@ const proxiedCoreContracts = new Set<string>([
   CeloContractName.EpochManagerEnabler,
   CeloContractName.ScoreManager,
   CeloContractName.FeeCurrencyDirectory,
+  CeloContractName.PriceFeedOracleAdapter,
   CeloContractName.CeloUnreleasedTreasury,
   CeloContractName.OdisPayments,
 ])
