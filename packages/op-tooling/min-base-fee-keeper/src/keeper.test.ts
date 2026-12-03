@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { KeeperError, ROLE_KEY, computeFloor, diffBps, loadConfig } from './keeper.js'
+import {
+  KeeperError,
+  ROLE_KEY,
+  computeFloor,
+  diffBps,
+  loadAccount,
+  loadConfig,
+} from './keeper.js'
 
 test('floor at $0.0723 per CELO is about 239.5 Gwei', () => {
   // Chainlink CELO/USD has 8 decimals.
@@ -31,6 +38,36 @@ test('loadConfig requires a key unless dry run', () => {
   assert.throws(() => loadConfig({ ...env, DRY_RUN: 'true', NETWORK: 'alfajores' }), KeeperError)
   assert.throws(() => loadConfig({ ...env, DRY_RUN: 'true', NETWORK: 'constructor' }), KeeperError)
   assert.throws(() => loadConfig({ ...env, DRY_RUN: '1', KEEPER_PRIVATE_KEY: '0x01' }), KeeperError)
+})
+
+const KEY_ONE = `0x${'00'.repeat(31)}01`
+const KEY_ONE_ADDRESS = '0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf'
+const KMS_KEY = 'projects/p/locations/l/keyRings/r/cryptoKeys/k/cryptoKeyVersions/1'
+
+test('loadConfig takes a KMS key or a private key, and a KMS key needs KEEPER_ADDRESS to send', () => {
+  const env = { L1_RPC_URL: 'http://l1', ROLES: '0x0000000000000000000000000000000000000001' }
+  const kms = { ...env, KEEPER_KMS_KEY_VERSION: KMS_KEY }
+  assert.throws(() => loadConfig({ ...kms, KEEPER_PRIVATE_KEY: KEY_ONE }), KeeperError)
+  assert.throws(() => loadConfig(kms), KeeperError)
+  assert.deepEqual(loadConfig({ ...kms, DRY_RUN: 'true' }).signer, { kmsKeyVersion: KMS_KEY })
+  const cfg = loadConfig({ ...kms, KEEPER_ADDRESS: KEY_ONE_ADDRESS.toLowerCase() })
+  assert.deepEqual(cfg.signer, { kmsKeyVersion: KMS_KEY })
+  assert.equal(cfg.keeperAddress, KEY_ONE_ADDRESS)
+  assert.throws(() => loadConfig({ ...kms, KEEPER_ADDRESS: '0x1234' }))
+})
+
+test('loadAccount checks the key against KEEPER_ADDRESS', async () => {
+  const env = {
+    L1_RPC_URL: 'http://l1',
+    ROLES: '0x0000000000000000000000000000000000000001',
+    KEEPER_PRIVATE_KEY: KEY_ONE,
+  }
+  assert.equal((await loadAccount(loadConfig(env)))?.address, KEY_ONE_ADDRESS)
+  const matching = loadConfig({ ...env, KEEPER_ADDRESS: KEY_ONE_ADDRESS })
+  assert.equal((await loadAccount(matching))?.address, KEY_ONE_ADDRESS)
+  const other = loadConfig({ ...env, KEEPER_ADDRESS: '0x0000000000000000000000000000000000000002' })
+  await assert.rejects(loadAccount(other), KeeperError)
+  assert.equal(await loadAccount(loadConfig({ ...env, KEEPER_PRIVATE_KEY: '', DRY_RUN: 'true' })), undefined)
 })
 
 test('TARGET_USD_PER_TX is in USD, 18 decimals internally', () => {

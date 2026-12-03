@@ -12,11 +12,13 @@ import {
   formatUnits,
   getAddress,
   http,
+  isAddressEqual,
   parseAbi,
   parseUnits,
   stringToHex,
 } from 'viem'
-import { type PrivateKeyAccount, privateKeyToAccount } from 'viem/accounts'
+import { type LocalAccount, privateKeyToAccount } from 'viem/accounts'
+import { gcpHsmToAccount } from '@valora/viem-account-hsm-gcp'
 import { celo, mainnet, sepolia } from 'viem/chains'
 
 // roles: the Roles proxy, once deployed. The ROLES env var overrides it.
@@ -91,8 +93,11 @@ export interface Config {
   l2RpcUrl: string
   coinbaseUrl: string
   roles: Address
-  // Parsed at load, so a bad key fails every run, not only the first one that sends.
-  account?: PrivateKeyAccount
+  // A Cloud KMS key (production) or a private key (testing). Unset only in a dry run.
+  signer?: { kmsKeyVersion: string } | { account: LocalAccount }
+  // The address the key must have. Required to send with a KMS key, so a wrong key fails
+  // before signing.
+  keeperAddress?: Address
   dryRun: boolean
   // USD with 18 decimals, like wei, so the floor comes out in wei per gas.
   targetUsdPerTx: bigint
@@ -123,8 +128,18 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     throw new KeeperError(`DRY_RUN=${env.DRY_RUN} is not true or false`)
   }
   const dryRun = env.DRY_RUN === 'true'
+  const kmsKeyVersion = env.KEEPER_KMS_KEY_VERSION?.trim()
   const privateKey = env.KEEPER_PRIVATE_KEY?.trim() as Hex | undefined
-  if (!dryRun && !privateKey) throw new KeeperError('set KEEPER_PRIVATE_KEY')
+  if (kmsKeyVersion && privateKey) {
+    throw new KeeperError('set KEEPER_KMS_KEY_VERSION or KEEPER_PRIVATE_KEY, not both')
+  }
+  if (!dryRun && !kmsKeyVersion && !privateKey) {
+    throw new KeeperError('set KEEPER_KMS_KEY_VERSION or KEEPER_PRIVATE_KEY')
+  }
+  // A dry run without it logs the key's address, to find the value to set.
+  if (!dryRun && kmsKeyVersion && !env.KEEPER_ADDRESS) {
+    throw new KeeperError('set KEEPER_ADDRESS with KEEPER_KMS_KEY_VERSION')
+  }
 
   return {
     network: network as Config['network'],
@@ -134,7 +149,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     roles: getAddress(
       env.ROLES ?? NETWORKS[network as Config['network']].roles ?? required('ROLES')
     ),
-    account: privateKey ? privateKeyToAccount(privateKey) : undefined,
+    // A private key is parsed here, so a bad one fails every run.
+    signer: kmsKeyVersion
+      ? { kmsKeyVersion }
+      : privateKey
+        ? { account: privateKeyToAccount(privateKey) }
+        : undefined,
+    keeperAddress: env.KEEPER_ADDRESS ? getAddress(env.KEEPER_ADDRESS.trim()) : undefined,
     dryRun,
     targetUsdPerTx: usd('TARGET_USD_PER_TX', '0.002'),
     referenceGas: int('REFERENCE_GAS', 115_501n),
@@ -174,7 +195,31 @@ export type Result = {
 
 export type Log = (message: string, fields?: Record<string, unknown>) => void
 
+// Loads the signer and checks its address against KEEPER_ADDRESS. Every run calls it, also
+// dry and skipped ones, so a broken key setup fails the next run, not only one that sends.
+export async function loadAccount(cfg: Config): Promise<LocalAccount | undefined> {
+  if (!cfg.signer) return undefined
+  let account: LocalAccount
+  if ('account' in cfg.signer) {
+    account = cfg.signer.account
+  } else {
+    try {
+      account = await gcpHsmToAccount({ hsmKeyVersion: cfg.signer.kmsKeyVersion })
+    } catch (e) {
+      throw new KeeperError(
+        `loading KMS key ${cfg.signer.kmsKeyVersion} failed: ${(e as Error).message}`
+      )
+    }
+  }
+  if (cfg.keeperAddress && !isAddressEqual(account.address, cfg.keeperAddress)) {
+    throw new KeeperError(`key has address ${account.address}, not KEEPER_ADDRESS ${cfg.keeperAddress}`)
+  }
+  return account
+}
+
 export async function runKeeper(cfg: Config, log: Log, now = () => Date.now()): Promise<Result> {
+  const account = await loadAccount(cfg)
+  if (account) log(`keeper ${account.address}`, { keeper: account.address })
   const { chain, systemConfig } = NETWORKS[cfg.network]
   const l1 = createPublicClient({ chain, transport: http(cfg.l1RpcUrl) })
   const l2 = createPublicClient({ chain: celo, transport: http(cfg.l2RpcUrl) })
@@ -236,7 +281,7 @@ export async function runKeeper(cfg: Config, log: Log, now = () => Date.now()): 
     return { status: 'dry-run', ...prices }
   }
 
-  const wallet = createWalletClient({ account: cfg.account!, chain, transport: http(cfg.l1RpcUrl) })
+  const wallet = createWalletClient({ account: account!, chain, transport: http(cfg.l1RpcUrl) })
   const data = encodeFunctionData({
     abi: systemConfigAbi,
     functionName: 'setMinBaseFee',
