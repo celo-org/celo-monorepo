@@ -356,13 +356,16 @@ export NEW_SAFE="0x..."
 
 ### `setup-zodiac-roles.sh`
 
-Configures a Safe's Zodiac Roles v2 module so a keeper EOA can call `SystemConfig.setMinBaseFee(uint64)` within 20..2000 gwei (inclusive), and nothing else. Runs after the Roles proxy is enabled as a Safe module and SystemConfig is owned by the Safe. Supports Safes with threshold 1 only.
+Configures a Safe's Zodiac Roles v2 module so a keeper EOA can call `SystemConfig.setMinBaseFee(uint64)` within 20..2000 gwei (inclusive) and revoke its own role, and nothing else. Runs after the Roles proxy is enabled as a Safe module and SystemConfig is owned by the Safe. Supports Safes with threshold 1 only.
 
 **Process Flow:**
 
 1. Pre-flight: Safe threshold is 1, `PK` is a Safe owner, Roles is enabled with owner and avatar set to the Safe, SystemConfig is owned by the Safe
-2. Three Safe txs to the Roles module, signed with a pre-validated owner signature (`v = 1`): `assignRoles`, `scopeTarget`, `scopeFunction` (conditions: `Calldata.Matches -> And -> [GreaterThan(min - 1), LessThan(max + 1)]`, no value, no delegatecall)
-3. Post-check with `eth_call` as the keeper: min and max are allowed, min - 1 and max + 1 revert
+2. Five Safe txs to the Roles module, signed with a pre-validated owner signature (`v = 1`), all with no value and no delegatecall:
+   - `assignRoles` - grant the keeper the role
+   - `scopeTarget` + `scopeFunction` on SystemConfig `setMinBaseFee` (conditions: `Calldata.Matches -> And -> [GreaterThan(min - 1), LessThan(max + 1)]`)
+   - `scopeTarget` + `scopeFunction` on Roles `assignRoles` (conditions: `module == keeper`, `roleKeys == [MIN_BASE_FEE_KEEPER]`, `memberOf == [false]`), so the keeper can only remove itself
+3. Post-check with `eth_call` as the keeper: min and max are allowed, min - 1 and max + 1 revert; self-revoke is allowed, self-grant and revoking another member revert
 
 **Configuration:**
 
@@ -388,7 +391,17 @@ NETWORK=chaos L1_RPC_URL="https://..." PK="0x..." ./setup-zodiac-roles.sh
 NETWORK=sepolia L1_RPC_URL="https://..." PK="0x..." ./setup-zodiac-roles.sh
 ```
 
-The keeper then sets the fee with `set-min-base-fee.sh`.
+The keeper then sets the fee with `set-min-base-fee.sh`. To give up the role, the keeper runs (`$ROLES` from the table above):
+
+```bash
+ROLE_KEY=$(cast format-bytes32-string MIN_BASE_FEE_KEEPER)
+KEEPER=$(cast wallet address --private-key "$PK")
+cast send "$ROLES" "execTransactionWithRole(address,uint256,bytes,uint8,bytes32,bool)" \
+  "$ROLES" 0 "$(cast calldata "assignRoles(address,bytes32[],bool[])" "$KEEPER" "[$ROLE_KEY]" "[false]")" \
+  0 "$ROLE_KEY" true --private-key "$PK" -r "$L1_RPC_URL"
+```
+
+Only the Safe can grant the role again, by re-running this script.
 
 ### `set-min-base-fee.sh`
 
