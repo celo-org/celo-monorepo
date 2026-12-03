@@ -16,7 +16,8 @@ import {
   parseUnits,
   stringToHex,
 } from 'viem'
-import { type PrivateKeyAccount, privateKeyToAccount } from 'viem/accounts'
+import { type LocalAccount, privateKeyToAccount } from 'viem/accounts'
+import { gcpHsmToAccount } from '@valora/viem-account-hsm-gcp'
 import { celo, mainnet, sepolia } from 'viem/chains'
 
 // roles: the Roles proxy, once deployed. The ROLES env var overrides it.
@@ -58,6 +59,8 @@ const rolesAbi = parseAbi([
   'error ConditionViolation(uint8 status, bytes32 info)',
   'error NoMembership()',
   'error ModuleTransactionFailed()',
+  // The caller is not an enabled module on the Roles modifier.
+  'error NotAuthorized(address module)',
 ])
 // Status in Roles v2.1.1 PermissionChecker.sol.
 const ROLES_STATUS = [
@@ -91,8 +94,10 @@ export interface Config {
   l2RpcUrl: string
   coinbaseUrl: string
   roles: Address
-  // Parsed at load, so a bad key fails every run, not only the first one that sends.
-  account?: PrivateKeyAccount
+  // The signing key: a Cloud KMS key version (production) or a raw private key (testing).
+  // At most one is set, and neither only in a dry run.
+  kmsKeyVersion?: string
+  privateKey?: Hex
   dryRun: boolean
   // USD with 18 decimals, like wei, so the floor comes out in wei per gas.
   targetUsdPerTx: bigint
@@ -123,8 +128,17 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     throw new KeeperError(`DRY_RUN=${env.DRY_RUN} is not true or false`)
   }
   const dryRun = env.DRY_RUN === 'true'
+  const kmsKeyVersion = env.KEEPER_KMS_KEY_VERSION?.trim()
   const privateKey = env.KEEPER_PRIVATE_KEY?.trim() as Hex | undefined
-  if (!dryRun && !privateKey) throw new KeeperError('set KEEPER_PRIVATE_KEY')
+  if (kmsKeyVersion && privateKey) {
+    throw new KeeperError('set KEEPER_KMS_KEY_VERSION or KEEPER_PRIVATE_KEY, not both')
+  }
+  if (!dryRun && !kmsKeyVersion && !privateKey) {
+    throw new KeeperError('set KEEPER_KMS_KEY_VERSION or KEEPER_PRIVATE_KEY')
+  }
+  if (privateKey && !/^0x[0-9a-fA-F]{64}$/.test(privateKey)) {
+    throw new KeeperError('KEEPER_PRIVATE_KEY is not a 0x-prefixed 32-byte hex key')
+  }
 
   return {
     network: network as Config['network'],
@@ -134,7 +148,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     roles: getAddress(
       env.ROLES ?? NETWORKS[network as Config['network']].roles ?? required('ROLES')
     ),
-    account: privateKey ? privateKeyToAccount(privateKey) : undefined,
+    kmsKeyVersion,
+    privateKey,
     dryRun,
     targetUsdPerTx: usd('TARGET_USD_PER_TX', '0.002'),
     referenceGas: int('REFERENCE_GAS', 115_501n),
@@ -174,7 +189,21 @@ export type Result = {
 
 export type Log = (message: string, fields?: Record<string, unknown>) => void
 
+// Every run loads the signer, also dry and skipped ones, so a missing IAM permission or a
+// disabled key fails the next run, not only one that sends.
+async function loadAccount(cfg: Config): Promise<LocalAccount | undefined> {
+  if (cfg.privateKey) return privateKeyToAccount(cfg.privateKey)
+  if (!cfg.kmsKeyVersion) return undefined
+  try {
+    return await gcpHsmToAccount({ hsmKeyVersion: cfg.kmsKeyVersion })
+  } catch (e) {
+    throw new KeeperError(`loading KMS key ${cfg.kmsKeyVersion} failed: ${(e as Error).message}`)
+  }
+}
+
 export async function runKeeper(cfg: Config, log: Log, now = () => Date.now()): Promise<Result> {
+  const account = await loadAccount(cfg)
+  if (account) log(`keeper ${account.address}`, { keeper: account.address })
   const { chain, systemConfig } = NETWORKS[cfg.network]
   const l1 = createPublicClient({ chain, transport: http(cfg.l1RpcUrl) })
   const l2 = createPublicClient({ chain: celo, transport: http(cfg.l2RpcUrl) })
@@ -227,6 +256,30 @@ export async function runKeeper(cfg: Config, log: Log, now = () => Date.now()): 
     prices
   )
 
+  // Simulated from the keeper's address on every run, also dry and skipped ones. The Roles
+  // module rejects a key without the role (NoMembership) and a floor outside its bounds, so
+  // those fail now, not on the next run that needs to send.
+  const call = account
+    ? await l1
+        .simulateContract({
+          account,
+          address: cfg.roles,
+          abi: rolesAbi,
+          functionName: 'execTransactionWithRole',
+          args: [
+            systemConfig,
+            0n,
+            encodeFunctionData({ abi: systemConfigAbi, functionName: 'setMinBaseFee', args: [floor] }),
+            0,
+            ROLE_KEY,
+            true,
+          ],
+        })
+        .catch((e: unknown) => {
+          throw revertError(e, floor) ?? e
+        })
+    : undefined
+
   if (changeBps < cfg.minChangeBps) {
     log(`change below ${cfg.minChangeBps} bps, skipping`)
     return { status: 'skipped', ...prices }
@@ -236,24 +289,10 @@ export async function runKeeper(cfg: Config, log: Log, now = () => Date.now()): 
     return { status: 'dry-run', ...prices }
   }
 
-  const wallet = createWalletClient({ account: cfg.account!, chain, transport: http(cfg.l1RpcUrl) })
-  const data = encodeFunctionData({
-    abi: systemConfigAbi,
-    functionName: 'setMinBaseFee',
-    args: [floor],
+  const wallet = createWalletClient({ account: account!, chain, transport: http(cfg.l1RpcUrl) })
+  const txHash = await wallet.writeContract(call!.request).catch((e: unknown) => {
+    throw revertError(e, floor) ?? e
   })
-  // The Roles module enforces the bounds. If it rejects the call, gas estimation fails and
-  // nothing is sent.
-  const txHash = await wallet
-    .writeContract({
-      address: cfg.roles,
-      abi: rolesAbi,
-      functionName: 'execTransactionWithRole',
-      args: [systemConfig, 0n, data, 0, ROLE_KEY, true],
-    })
-    .catch((e: unknown) => {
-      throw revertError(e, floor) ?? e
-    })
   log(`sent ${txHash}`, { txHash })
   const receipt = await l1.waitForTransactionReceipt({ hash: txHash })
   if (receipt.status !== 'success') throw new KeeperError(`tx ${txHash} reverted`)
@@ -269,7 +308,9 @@ function revertError(e: unknown, floor: bigint): KeeperError | undefined {
   const reason =
     errorName === 'ConditionViolation'
       ? ROLES_STATUS[Number(args?.[0])] ?? `status ${args?.[0]}`
-      : revert.reason ?? errorName
+      : errorName === 'NotAuthorized'
+        ? `NotAuthorized: ${args?.[0]} is not an enabled module on the Roles modifier`
+        : revert.reason ?? errorName
   return new KeeperError(`setting floor ${floor} wei reverted: ${reason}`)
 }
 

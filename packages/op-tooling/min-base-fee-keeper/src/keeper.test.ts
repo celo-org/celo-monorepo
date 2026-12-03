@@ -33,6 +33,17 @@ test('loadConfig requires a key unless dry run', () => {
   assert.throws(() => loadConfig({ ...env, DRY_RUN: '1', KEEPER_PRIVATE_KEY: '0x01' }), KeeperError)
 })
 
+const KMS_KEY = 'projects/p/locations/l/keyRings/r/cryptoKeys/k/cryptoKeyVersions/1'
+const KEY_ONE = `0x${'00'.repeat(31)}01`
+
+test('loadConfig takes a KMS key or a private key, not both', () => {
+  const env = { L1_RPC_URL: 'http://l1', ROLES: '0x0000000000000000000000000000000000000001' }
+  const kms = { ...env, KEEPER_KMS_KEY_VERSION: KMS_KEY }
+  assert.equal(loadConfig(kms).kmsKeyVersion, KMS_KEY)
+  assert.equal(loadConfig({ ...env, KEEPER_PRIVATE_KEY: KEY_ONE }).privateKey, KEY_ONE)
+  assert.throws(() => loadConfig({ ...kms, KEEPER_PRIVATE_KEY: KEY_ONE }), KeeperError)
+})
+
 test('TARGET_USD_PER_TX is in USD, 18 decimals internally', () => {
   const env = {
     L1_RPC_URL: 'http://l1',
