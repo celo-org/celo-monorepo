@@ -360,7 +360,7 @@ Configures a Safe's Zodiac Roles v2 module so a keeper EOA can call `SystemConfi
 
 **Process Flow:**
 
-1. Pre-flight: Safe threshold is 1, `PK` is a Safe owner, Roles is enabled with owner and avatar set to the Safe, SystemConfig is owned by the Safe
+1. Pre-flight: Safe threshold is 1, `PK` is a Safe owner, Roles is enabled with owner, avatar and target set to the Safe, SystemConfig is owned by the Safe
 2. Five Safe txs to the Roles module, signed with a pre-validated owner signature (`v = 1`), all with no value and no delegatecall:
    - `assignRoles` - grant the keeper the role
    - `scopeTarget` + `scopeFunction` on SystemConfig `setMinBaseFee` (conditions: `Calldata.Matches -> And -> [GreaterThan(min - 1), LessThan(max + 1)]`)

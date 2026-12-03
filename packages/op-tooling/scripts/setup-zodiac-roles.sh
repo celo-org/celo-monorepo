@@ -19,7 +19,7 @@
 #   This script only adds scopes; permissions from earlier setups are not removed.
 #
 # Prerequisites:
-#   - Roles proxy enabled as a Safe module, with owner = avatar = Safe
+#   - Roles proxy enabled as a Safe module, with owner = avatar = target = Safe
 #   - SystemConfig owned by the Safe
 #
 # Required env vars:
@@ -83,6 +83,7 @@ expect "$(call "$SAFE" "isOwner(address)(bool)" "$OWNER")" true "$OWNER is not a
 expect "$(call "$SAFE" "isModuleEnabled(address)(bool)" "$ROLES")" true "Roles is not a Safe module"
 expect "$(call "$ROLES" "owner()(address)")" "$SAFE" "Roles owner is not the Safe"
 expect "$(call "$ROLES" "avatar()(address)")" "$SAFE" "Roles avatar is not the Safe"
+expect "$(call "$ROLES" "target()(address)")" "$SAFE" "Roles target is not the Safe"
 expect "$(call "$SYSTEM_CONFIG" "owner()(address)")" "$SAFE" "SystemConfig owner is not the Safe"
 
 # Pre-validated signature (r = owner, s = 0, v = 1): valid because msg.sender is the owner.
