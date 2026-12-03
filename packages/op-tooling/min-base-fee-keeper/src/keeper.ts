@@ -12,7 +12,6 @@ import {
   formatUnits,
   getAddress,
   http,
-  isAddressEqual,
   parseAbi,
   parseUnits,
   stringToHex,
@@ -60,6 +59,8 @@ const rolesAbi = parseAbi([
   'error ConditionViolation(uint8 status, bytes32 info)',
   'error NoMembership()',
   'error ModuleTransactionFailed()',
+  // The caller is not an enabled module on the Roles modifier.
+  'error NotAuthorized(address module)',
 ])
 // Status in Roles v2.1.1 PermissionChecker.sol.
 const ROLES_STATUS = [
@@ -93,11 +94,10 @@ export interface Config {
   l2RpcUrl: string
   coinbaseUrl: string
   roles: Address
-  // A Cloud KMS key (production) or a private key (testing). Unset only in a dry run.
-  signer?: { kmsKeyVersion: string } | { account: LocalAccount }
-  // The address the key must have. Required to send with a KMS key, so a wrong key fails
-  // before signing.
-  keeperAddress?: Address
+  // The signing key: a Cloud KMS key version (production) or a raw private key (testing).
+  // At most one is set, and neither only in a dry run.
+  kmsKeyVersion?: string
+  privateKey?: Hex
   dryRun: boolean
   // USD with 18 decimals, like wei, so the floor comes out in wei per gas.
   targetUsdPerTx: bigint
@@ -136,9 +136,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (!dryRun && !kmsKeyVersion && !privateKey) {
     throw new KeeperError('set KEEPER_KMS_KEY_VERSION or KEEPER_PRIVATE_KEY')
   }
-  // A dry run without it logs the key's address, to find the value to set.
-  if (!dryRun && kmsKeyVersion && !env.KEEPER_ADDRESS) {
-    throw new KeeperError('set KEEPER_ADDRESS with KEEPER_KMS_KEY_VERSION')
+  if (privateKey && !/^0x[0-9a-fA-F]{64}$/.test(privateKey)) {
+    throw new KeeperError('KEEPER_PRIVATE_KEY is not a 0x-prefixed 32-byte hex key')
   }
 
   return {
@@ -149,13 +148,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     roles: getAddress(
       env.ROLES ?? NETWORKS[network as Config['network']].roles ?? required('ROLES')
     ),
-    // A private key is parsed here, so a bad one fails every run.
-    signer: kmsKeyVersion
-      ? { kmsKeyVersion }
-      : privateKey
-        ? { account: privateKeyToAccount(privateKey) }
-        : undefined,
-    keeperAddress: env.KEEPER_ADDRESS ? getAddress(env.KEEPER_ADDRESS.trim()) : undefined,
+    kmsKeyVersion,
+    privateKey,
     dryRun,
     targetUsdPerTx: usd('TARGET_USD_PER_TX', '0.002'),
     referenceGas: int('REFERENCE_GAS', 115_501n),
@@ -195,26 +189,16 @@ export type Result = {
 
 export type Log = (message: string, fields?: Record<string, unknown>) => void
 
-// Loads the signer and checks its address against KEEPER_ADDRESS. Every run calls it, also
-// dry and skipped ones, so a broken key setup fails the next run, not only one that sends.
-export async function loadAccount(cfg: Config): Promise<LocalAccount | undefined> {
-  if (!cfg.signer) return undefined
-  let account: LocalAccount
-  if ('account' in cfg.signer) {
-    account = cfg.signer.account
-  } else {
-    try {
-      account = await gcpHsmToAccount({ hsmKeyVersion: cfg.signer.kmsKeyVersion })
-    } catch (e) {
-      throw new KeeperError(
-        `loading KMS key ${cfg.signer.kmsKeyVersion} failed: ${(e as Error).message}`
-      )
-    }
+// Every run loads the signer, also dry and skipped ones, so a missing IAM permission or a
+// disabled key fails the next run, not only one that sends.
+async function loadAccount(cfg: Config): Promise<LocalAccount | undefined> {
+  if (cfg.privateKey) return privateKeyToAccount(cfg.privateKey)
+  if (!cfg.kmsKeyVersion) return undefined
+  try {
+    return await gcpHsmToAccount({ hsmKeyVersion: cfg.kmsKeyVersion })
+  } catch (e) {
+    throw new KeeperError(`loading KMS key ${cfg.kmsKeyVersion} failed: ${(e as Error).message}`)
   }
-  if (cfg.keeperAddress && !isAddressEqual(account.address, cfg.keeperAddress)) {
-    throw new KeeperError(`key has address ${account.address}, not KEEPER_ADDRESS ${cfg.keeperAddress}`)
-  }
-  return account
 }
 
 export async function runKeeper(cfg: Config, log: Log, now = () => Date.now()): Promise<Result> {
@@ -314,7 +298,9 @@ function revertError(e: unknown, floor: bigint): KeeperError | undefined {
   const reason =
     errorName === 'ConditionViolation'
       ? ROLES_STATUS[Number(args?.[0])] ?? `status ${args?.[0]}`
-      : revert.reason ?? errorName
+      : errorName === 'NotAuthorized'
+        ? `NotAuthorized: ${args?.[0]} is not an enabled module on the Roles modifier`
+        : revert.reason ?? errorName
   return new KeeperError(`setting floor ${floor} wei reverted: ${reason}`)
 }
 

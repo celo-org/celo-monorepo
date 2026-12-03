@@ -19,23 +19,25 @@ The signing key is one of these, and not needed with `DRY_RUN=true`:
 - `KEEPER_KMS_KEY_VERSION`: a Cloud KMS key version
   (`projects/<p>/locations/<l>/keyRings/<r>/cryptoKeys/<k>/cryptoKeyVersions/<n>`), used
   through [`@valora/viem-account-hsm-gcp`](https://github.com/valora-xyz/viem-account-hsm-gcp)
-  using Application Default Credentials. Sending also needs `KEEPER_ADDRESS`, the key's
-  address. Every run, dry runs included, fails when the key's address differs from it. A
-  dry run without `KEEPER_ADDRESS` logs the key's address.
-- `KEEPER_PRIVATE_KEY`: a raw private key, for testing. `KEEPER_ADDRESS` is optional here.
+  using Application Default Credentials.
+- `KEEPER_PRIVATE_KEY`: a raw private key, for testing.
+
+With a key set, every run, dry and skipped ones included, loads the key and logs its
+address. So a missing IAM permission or a disabled key fails the next run, not only one
+that sends.
 
 ```bash
 yarn install && yarn build
 NETWORK=chaos L1_RPC_URL=<sepolia rpc> node dist/index.js --dry-run
 NETWORK=chaos L1_RPC_URL=<sepolia rpc> KEEPER_PRIVATE_KEY=<key> node dist/index.js
 # With a KMS key, after `gcloud auth application-default login`:
-NETWORK=chaos L1_RPC_URL=<sepolia rpc> KEEPER_KMS_KEY_VERSION=<key version> \
-  KEEPER_ADDRESS=<address> node dist/index.js
+NETWORK=chaos L1_RPC_URL=<sepolia rpc> KEEPER_KMS_KEY_VERSION=<key version> node dist/index.js
 ```
 
 The KMS key is a secp256k1 signing key. The function's service account needs
-`roles/cloudkms.signerVerifier` on it, which also allows reading the public key. The key's
-address must hold the Roles role and ETH for gas.
+`roles/cloudkms.signerVerifier` on it, which also allows reading the public key. On the
+Roles modifier, the Safe must enable the key's address as a module (`enableModule`) and
+assign it the role (`assignRoles`). The address also needs ETH for gas.
 
 ```bash
 gcloud kms keys create <key> --keyring=<ring> --location=<region> \
@@ -54,7 +56,7 @@ As a daily Google Cloud Function, signing with a KMS key, with the RPC URL in Se
 gcloud functions deploy min-base-fee-keeper --gen2 --runtime=nodejs22 --region=<region> \
   --source=. --entry-point=keeper --trigger-http --no-allow-unauthenticated --timeout=300s \
   --service-account=<function-service-account> \
-  --set-env-vars=NETWORK=mainnet,ROLES=<roles>,KEEPER_KMS_KEY_VERSION=<key version>,KEEPER_ADDRESS=<address> \
+  --set-env-vars=NETWORK=mainnet,ROLES=<roles>,KEEPER_KMS_KEY_VERSION=<key version> \
   --set-secrets=L1_RPC_URL=<rpc-secret>:latest
 gcloud scheduler jobs create http min-base-fee-keeper --location=<region> \
   --schedule='0 12 * * *' --uri=<function-url> --http-method=POST --attempt-deadline=320s \
