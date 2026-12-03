@@ -256,6 +256,30 @@ export async function runKeeper(cfg: Config, log: Log, now = () => Date.now()): 
     prices
   )
 
+  // Simulated from the keeper's address on every run, also dry and skipped ones. The Roles
+  // module rejects a key without the role (NoMembership) and a floor outside its bounds, so
+  // those fail now, not on the next run that needs to send.
+  const call = account
+    ? await l1
+        .simulateContract({
+          account,
+          address: cfg.roles,
+          abi: rolesAbi,
+          functionName: 'execTransactionWithRole',
+          args: [
+            systemConfig,
+            0n,
+            encodeFunctionData({ abi: systemConfigAbi, functionName: 'setMinBaseFee', args: [floor] }),
+            0,
+            ROLE_KEY,
+            true,
+          ],
+        })
+        .catch((e: unknown) => {
+          throw revertError(e, floor) ?? e
+        })
+    : undefined
+
   if (changeBps < cfg.minChangeBps) {
     log(`change below ${cfg.minChangeBps} bps, skipping`)
     return { status: 'skipped', ...prices }
@@ -266,23 +290,9 @@ export async function runKeeper(cfg: Config, log: Log, now = () => Date.now()): 
   }
 
   const wallet = createWalletClient({ account: account!, chain, transport: http(cfg.l1RpcUrl) })
-  const data = encodeFunctionData({
-    abi: systemConfigAbi,
-    functionName: 'setMinBaseFee',
-    args: [floor],
+  const txHash = await wallet.writeContract(call!.request).catch((e: unknown) => {
+    throw revertError(e, floor) ?? e
   })
-  // The Roles module enforces the bounds. If it rejects the call, gas estimation fails and
-  // nothing is sent.
-  const txHash = await wallet
-    .writeContract({
-      address: cfg.roles,
-      abi: rolesAbi,
-      functionName: 'execTransactionWithRole',
-      args: [systemConfig, 0n, data, 0, ROLE_KEY, true],
-    })
-    .catch((e: unknown) => {
-      throw revertError(e, floor) ?? e
-    })
   log(`sent ${txHash}`, { txHash })
   const receipt = await l1.waitForTransactionReceipt({ hash: txHash })
   if (receipt.status !== 'success') throw new KeeperError(`tx ${txHash} reverted`)

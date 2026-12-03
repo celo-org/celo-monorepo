@@ -22,9 +22,9 @@ The signing key is one of these, and not needed with `DRY_RUN=true`:
   using Application Default Credentials.
 - `KEEPER_PRIVATE_KEY`: a raw private key, for testing.
 
-With a key set, every run, dry and skipped ones included, loads the key and logs its
-address. So a missing IAM permission or a disabled key fails the next run, not only one
-that sends.
+With a key set, every run, dry and skipped ones included, logs the key's address and
+simulates the `setMinBaseFee` call through the Roles module from it. So a key without the
+role, or a floor outside the Roles bounds, fails the next run, not only one that sends.
 
 ```bash
 yarn install && yarn build
