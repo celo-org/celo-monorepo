@@ -28,6 +28,12 @@ Quick reference:
 2. `yarn release:check-versions:foundry` - Generate version report
 3. `yarn release:make:foundry` - Deploy contracts and create proposal
 
+### Release Notes
+
+**File:** `.agent/skills/celo-release-notes/SKILL.md`
+
+Use when: drafting GitHub release notes for a core-contracts tag, summarizing which contracts and libraries changed between two releases, or when mentioning release notes or release description. Never pushes tags or creates/edits GitHub releases without explicit user approval.
+
 ### Solidity Compiler and EVM Target
 
 **File:** `.agent/skills/solidity-compiler/SKILL.md`
