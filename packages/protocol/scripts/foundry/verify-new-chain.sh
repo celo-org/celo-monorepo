@@ -142,6 +142,10 @@ verify_proxy $EM_ADDRESS "EpochManager"
 SM_ADDRESS=$(cast call $REGISTRY_ADDRESS "$GET_ADDR" "ScoreManager" -r $RPC_URL)
 verify_proxy $SM_ADDRESS "ScoreManager"
 
+# price feed oracle adapter
+PFOA_ADDRESS=$(cast call $REGISTRY_ADDRESS "$GET_ADDR" "PriceFeedOracleAdapter" -r $RPC_URL)
+verify_proxy $PFOA_ADDRESS "PriceFeedOracleAdapter"
+
 # governance
 GOV_ADDRESS=$(cast call $REGISTRY_ADDRESS "$GET_ADDR" "Governance" -r $RPC_URL)
 verify_proxy $GOV_ADDRESS "Governance"

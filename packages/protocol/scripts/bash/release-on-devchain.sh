@@ -88,4 +88,6 @@ yarn release:make:foundry \
   -u "http://localhost:$ANVIL_PORT"
 
 echo "- Verify release of HEAD ($NEXT_BRANCH) on the network"
-yarn release:verify-deployed:foundry -n anvil -b $NEXT_BRANCH -p "$PROPOSAL"
+# The initialization data lets the verification check the initialize calldata of every
+# proxy the release deploys; without it a release that adds a contract cannot be verified.
+yarn release:verify-deployed:foundry -n anvil -b $NEXT_BRANCH -p "$PROPOSAL" -i "$INITIALIZATION_FILE"
