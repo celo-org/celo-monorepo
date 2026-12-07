@@ -1,21 +1,36 @@
-pragma solidity ^0.5.13;
+// SPDX-License-Identifier: LGPL-3.0-only
+pragma solidity >=0.8.7 <0.9.0;
 
-import "openzeppelin-solidity/contracts/math/Math.sol";
-import "openzeppelin-solidity/contracts/math/SafeMath.sol";
-import "openzeppelin-solidity/contracts/ownership/Ownable.sol";
-import "openzeppelin-solidity/contracts/utils/Address.sol";
-import "openzeppelin-solidity/contracts/utils/EnumerableSet.sol";
+import "@openzeppelin/contracts8/utils/math/Math.sol";
+import "@openzeppelin/contracts8/utils/Address.sol";
+import "../common/libraries/EnumerableSet.sol";
 
 import "./interfaces/ILockedGold.sol";
 import "./interfaces/ILockedGoldInitializer.sol";
 
 import "../common/FixidityLib.sol";
 import "../common/Initializable.sol";
-import "../common/Signatures.sol";
-import "../common/UsingRegistry.sol";
+import "../common/Blockable.sol";
 import "../common/interfaces/ICeloVersionedContract.sol";
 import "../common/libraries/ReentrancyGuard.sol";
-import "../common/Blockable.sol";
+
+import "../common/UsingRegistry.sol";
+
+// Storage layout (must match the 0.5 baseline):
+//   slot 0: _guardCounter (uint256) — ReentrancyGuard
+//   slot 1: initialized (bool, offset 0) + _owner (address, offset 1) — packed
+//           (Initializable then Ownable, inherited via UsingRegistry)
+//   slot 2: registry (IRegistry) — UsingRegistry
+//   slot 3: balances (mapping)
+//   slot 4: slashingMap (mapping)
+//   slot 5: slashingWhitelist (bytes32[])
+//   slot 6: totalNonvoting (uint256)
+//   slot 7: unlockingPeriod (uint256)
+//   slot 8: delegatorInfo (mapping)
+//   slot 9: totalDelegatedCelo (mapping)
+//   slot 10: maxDelegateesCount (uint256)
+// Blockable stores its address at a fixed keccak slot, so it does not consume a
+// sequential storage slot and the inheritance order above is preserved exactly.
 
 /**
  * @title Manages the CELO locked for use in Celo governance, election, and
@@ -30,7 +45,6 @@ contract LockedGold is
   UsingRegistry,
   Blockable
 {
-  using SafeMath for uint256;
   using Address for address payable; // prettier-ignore
   using FixidityLib for FixidityLib.Fraction;
   using EnumerableSet for EnumerableSet.AddressSet;
@@ -125,7 +139,7 @@ contract LockedGold is
    * @notice Sets initialized == true on implementation contracts
    * @param test Set to true to skip implementation initialization
    */
-  constructor(bool test) public Initializable(test) {}
+  constructor(bool test) Initializable(test) {}
 
   /**
    * @notice Used in place of the constructor to allow the contract to be upgradable via proxy.
@@ -192,7 +206,7 @@ contract LockedGold is
     uint256 totalLockedGold = getAccountTotalLockedGold(msg.sender);
     // Prevent unlocking CELO when voting on governance proposals so that the CELO cannot be
     // used to vote more than once.
-    uint256 remainingLockedGold = totalLockedGold.sub(value);
+    uint256 remainingLockedGold = (totalLockedGold - value);
 
     uint256 totalReferendumVotes = getGovernance().getAmountOfGoldUsedForVoting(msg.sender);
     require(
@@ -203,17 +217,24 @@ contract LockedGold is
     FixidityLib.Fraction memory delegatedPercentage = delegatorInfo[msg.sender]
       .totalDelegatedCeloFraction;
 
-    if (FixidityLib.gt(delegatedPercentage, FixidityLib.newFixed(0))) {
-      revokeFromDelegatedWhenUnlocking(msg.sender, value);
-    }
-
     uint256 balanceRequirement = getValidators().getAccountLockedGoldRequirement(msg.sender);
     require(
       balanceRequirement == 0 || balanceRequirement <= remainingLockedGold,
       "Either account doesn't have enough locked Celo or locked Celo is being used for voting."
     );
     _decrementNonvotingAccountBalance(msg.sender, value);
-    uint256 available = now.add(unlockingPeriod);
+    if (FixidityLib.gt(delegatedPercentage, FixidityLib.newFixed(0))) {
+      // Runs after the balance is reduced so clamped proposals record the new network weight;
+      // amounts to revoke are still sized against the pre-unlock total.
+      revokeFromDelegatedWhenUnlocking(msg.sender, value, totalLockedGold);
+      // Unlocking also reduces the delegator's own voting power, so bring its recorded
+      // referendum votes down to it, as is done for its delegatees above.
+      getGovernance().removeVotesWhenRevokingDelegatedVotes(
+        msg.sender,
+        getAccountTotalGovernanceVotingPower(msg.sender)
+      );
+    }
+    uint256 available = (block.timestamp + unlockingPeriod);
     // CERTORA: the slot containing the length could be MAX_UINT
     account.pendingWithdrawals.push(PendingWithdrawal(value, available));
     emit GoldUnlocked(msg.sender, value, available);
@@ -236,7 +257,7 @@ contract LockedGold is
     if (value == pendingWithdrawal.value) {
       deletePendingWithdrawal(account.pendingWithdrawals, index);
     } else {
-      pendingWithdrawal.value = pendingWithdrawal.value.sub(value);
+      pendingWithdrawal.value = (pendingWithdrawal.value - value);
     }
     _incrementNonvotingAccountBalance(msg.sender, value);
     _updateDelegatedAmount(msg.sender);
@@ -255,11 +276,11 @@ contract LockedGold is
     Balances storage account = balances[msg.sender];
     require(index < account.pendingWithdrawals.length, "Bad pending withdrawal index");
     PendingWithdrawal storage pendingWithdrawal = account.pendingWithdrawals[index];
-    require(now >= pendingWithdrawal.timestamp, "Pending withdrawal not available");
+    require(block.timestamp >= pendingWithdrawal.timestamp, "Pending withdrawal not available");
     uint256 value = pendingWithdrawal.value;
     deletePendingWithdrawal(account.pendingWithdrawals, index);
     require(value <= address(this).balance, "Inconsistent balance");
-    msg.sender.sendValue(value);
+    payable(msg.sender).sendValue(value);
     emit GoldWithdrawn(msg.sender, value);
   }
 
@@ -351,10 +372,9 @@ contract LockedGold is
       .add(percentageToDelegate);
     currentDelegateeInfo.percentage = percentageToDelegate;
 
-    currentDelegateeInfo.currentAmount = currentDelegateeInfo.currentAmount.add(amountToDelegate);
-    totalDelegatedCelo[delegateeAccount] = totalDelegatedCelo[delegateeAccount].add(
-      amountToDelegate
-    );
+    currentDelegateeInfo.currentAmount = (currentDelegateeInfo.currentAmount + amountToDelegate);
+    totalDelegatedCelo[delegateeAccount] = (totalDelegatedCelo[delegateeAccount] +
+      amountToDelegate);
 
     emit CeloDelegated(
       delegatorAccount,
@@ -407,7 +427,12 @@ contract LockedGold is
         currentDelegateeInfo.currentAmount
       );
 
-    _decreaseDelegateeVotingPower(delegateeAccount, amountToRevoke, currentDelegateeInfo);
+    _decreaseDelegateeVotingPower(
+      delegatorAccount,
+      delegateeAccount,
+      amountToRevoke,
+      currentDelegateeInfo
+    );
 
     delegated.totalDelegatedCeloFraction = delegated.totalDelegatedCeloFraction.subtract(
       percentageToRevoke
@@ -494,7 +519,7 @@ contract LockedGold is
       uint256 difference = 0;
       // If not enough nonvoting, revoke the difference
       if (nonvotingBalance < maxSlash) {
-        difference = maxSlash.sub(nonvotingBalance);
+        difference = (maxSlash - nonvotingBalance);
         require(
           getElection().forceDecrementVotes(account, difference, lessers, greaters, indices) ==
             difference,
@@ -502,16 +527,16 @@ contract LockedGold is
         );
       }
       // forceDecrementVotes does not increment nonvoting account balance, so we can't double count
-      _decrementNonvotingAccountBalance(account, maxSlash.sub(difference));
+      _decrementNonvotingAccountBalance(account, (maxSlash - difference));
       _incrementNonvotingAccountBalance(reporter, reward);
     }
 
     _updateDelegatedAmount(account);
 
     address communityFund = registry.getAddressForOrDie(GOVERNANCE_REGISTRY_ID);
-    address payable communityFundPayable = address(uint160(communityFund));
-    require(maxSlash.sub(reward) <= address(this).balance, "Inconsistent balance");
-    communityFundPayable.sendValue(maxSlash.sub(reward));
+    address payable communityFundPayable = payable(communityFund);
+    require((maxSlash - reward) <= address(this).balance, "Inconsistent balance");
+    communityFundPayable.sendValue((maxSlash - reward));
     emit AccountSlashed(account, maxSlash, reporter, reward);
   }
 
@@ -530,7 +555,7 @@ contract LockedGold is
    * @return The total amount of locked CELO in the system.
    */
   function getTotalLockedGold() external view returns (uint256) {
-    return totalNonvoting.add(getElection().getTotalVotes());
+    return (totalNonvoting + getElection().getTotalVotes());
   }
 
   /**
@@ -587,8 +612,8 @@ contract LockedGold is
   function getTotalPendingWithdrawals(address account) external view returns (uint256) {
     uint256 pendingWithdrawalSum = 0;
     PendingWithdrawal[] memory withdrawals = balances[account].pendingWithdrawals;
-    for (uint256 i = 0; i < withdrawals.length; i = i.add(1)) {
-      pendingWithdrawalSum = pendingWithdrawalSum.add(withdrawals[i].value);
+    for (uint256 i = 0; i < withdrawals.length; i = (i + 1)) {
+      pendingWithdrawalSum = (pendingWithdrawalSum + withdrawals[i].value);
     }
     return pendingWithdrawalSum;
   }
@@ -610,8 +635,11 @@ contract LockedGold is
   function getPendingWithdrawals(
     address account
   ) external view returns (uint256[] memory, uint256[] memory) {
-    return
-      getPendingWithdrawalsInBatch(account, 0, balances[account].pendingWithdrawals.length - 1);
+    uint256 len = balances[account].pendingWithdrawals.length;
+    if (len == 0) {
+      return (new uint256[](0), new uint256[](0));
+    }
+    return getPendingWithdrawalsInBatch(account, 0, len - 1);
   }
 
   /**
@@ -643,7 +671,7 @@ contract LockedGold is
    * @return Patch version of the contract.
    */
   function getVersionNumber() external pure returns (uint256, uint256, uint256, uint256) {
-    return (1, 1, 5, 0);
+    return (1, 2, 0, 0);
   }
 
   /**
@@ -703,7 +731,7 @@ contract LockedGold is
    * @param delegator The delegator address.
    */
   function getDelegateesOfDelegator(address delegator) public view returns (address[] memory) {
-    address[] memory values = delegatorInfo[delegator].delegatees.enumerate();
+    address[] memory values = delegatorInfo[delegator].delegatees.getValues();
     return values;
   }
 
@@ -727,10 +755,15 @@ contract LockedGold is
     }
     require(from <= to, "Invalid range");
     uint256 _to = Math.min(to, pendingWithdrawalsLength - 1);
+    if (from > _to) {
+      // A range starting past the last withdrawal is empty; Solidity 0.5 wrapped the length
+      // to zero here and checked arithmetic would revert instead.
+      return (new uint256[](0), new uint256[](0));
+    }
     uint256 length = _to - from + 1;
     uint256[] memory values = new uint256[](length);
     uint256[] memory timestamps = new uint256[](length);
-    for (uint256 i = from; i <= _to; i = i.add(1)) {
+    for (uint256 i = from; i <= _to; i = (i + 1)) {
       PendingWithdrawal memory pendingWithdrawal = balances[account].pendingWithdrawals[i];
       values[i - from] = pendingWithdrawal.value;
       timestamps[i - from] = pendingWithdrawal.timestamp;
@@ -754,7 +787,7 @@ contract LockedGold is
    */
   function getAccountTotalLockedGold(address account) public view returns (uint256) {
     uint256 total = balances[account].nonvoting;
-    return total.add(getElection().getTotalVotesByAccount(account));
+    return (total + getElection().getTotalVotesByAccount(account));
   }
 
   /**
@@ -773,7 +806,7 @@ contract LockedGold is
       .multiply(availableUndelegatedPercents)
       .fromFixed();
 
-    return availableForVoting.add(totalDelegatedCelo[account]);
+    return (availableForVoting + totalDelegatedCelo[account]);
   }
 
   /**
@@ -793,7 +826,8 @@ contract LockedGold is
 
     (expected, real) = _getDelegatorDelegateeExpectedAndRealAmount(
       delegatorAccount,
-      delegateeAccount
+      delegateeAccount,
+      getAccountTotalLockedGold(delegatorAccount)
     );
   }
 
@@ -824,7 +858,7 @@ contract LockedGold is
     );
 
     currentDelegateeInfo.currentAmount = expected;
-    totalDelegatedCelo[delegatee] = totalDelegatedCelo[delegatee].sub(real).add(expected);
+    totalDelegatedCelo[delegatee] = ((totalDelegatedCelo[delegatee] - real) + expected);
 
     return expected;
   }
@@ -835,8 +869,8 @@ contract LockedGold is
    * @param value The amount by which to increment.
    */
   function _incrementNonvotingAccountBalance(address account, uint256 value) private {
-    balances[account].nonvoting = balances[account].nonvoting.add(value);
-    totalNonvoting = totalNonvoting.add(value);
+    balances[account].nonvoting = (balances[account].nonvoting + value);
+    totalNonvoting = (totalNonvoting + value);
   }
 
   /**
@@ -845,67 +879,86 @@ contract LockedGold is
    * @param value The amount by which to decrement.
    */
   function _decrementNonvotingAccountBalance(address account, uint256 value) private {
-    balances[account].nonvoting = balances[account].nonvoting.sub(value);
-    totalNonvoting = totalNonvoting.sub(value);
+    balances[account].nonvoting = (balances[account].nonvoting - value);
+    totalNonvoting = (totalNonvoting - value);
   }
 
   /**
    * @notice Revokes amount during unlocking. It will revoke votes from voted proposals if necessary.
    * @param delegator The delegator account.
    * @param amountToRevoke The amount to revoke.
+   * @param lockedBeforeUnlock The delegator's total locked CELO before this unlock.
    */
-  function revokeFromDelegatedWhenUnlocking(address delegator, uint256 amountToRevoke) private {
+  function revokeFromDelegatedWhenUnlocking(
+    address delegator,
+    uint256 amountToRevoke,
+    uint256 lockedBeforeUnlock
+  ) private {
     address[] memory delegatees = getDelegateesOfDelegator(delegator);
 
     Delegated storage delegated = delegatorInfo[delegator];
 
-    for (uint256 i = 0; i < delegatees.length; i = i.add(1)) {
+    for (uint256 i = 0; i < delegatees.length; i = (i + 1)) {
       DelegatedInfo storage currentDelegateeInfo = delegated.delegateesWithPercentagesAndAmount[
         delegatees[i]
       ];
+      // The delegated amount was sized against the pre-unlock total, which is already reduced
+      // in storage, so it is passed in rather than read back.
       (uint256 expected, uint256 real) = _getDelegatorDelegateeExpectedAndRealAmount(
         delegator,
-        delegatees[i]
+        delegatees[i],
+        lockedBeforeUnlock
       );
       uint256 delegateeAmountToRevoke = FixidityLib
         .newFixed(amountToRevoke)
         .multiply(currentDelegateeInfo.percentage)
         .fromFixed();
-      delegateeAmountToRevoke = delegateeAmountToRevoke.sub(expected.sub(real));
-      _decreaseDelegateeVotingPower(delegatees[i], delegateeAmountToRevoke, currentDelegateeInfo);
+      delegateeAmountToRevoke = (delegateeAmountToRevoke - (expected - real));
+      _decreaseDelegateeVotingPower(
+        delegator,
+        delegatees[i],
+        delegateeAmountToRevoke,
+        currentDelegateeInfo
+      );
       emit DelegatedCeloRevoked(delegator, delegatees[i], 0, delegateeAmountToRevoke);
     }
   }
 
   /**
    * @notice Decreases delegatee voting power when removing or unlocking delegated votes.
+   * @param delegator The account whose delegation is being reduced.
    * @param delegatee The delegatee.
    * @param amountToRevoke Amount to revoke.
    * @param delegateeInfo Delegatee info.
    */
   function _decreaseDelegateeVotingPower(
+    address delegator,
     address delegatee,
     uint256 amountToRevoke,
     DelegatedInfo storage delegateeInfo
   ) private {
-    uint256 delegateeTotalVotingPower = getAccountTotalGovernanceVotingPower(delegatee);
-    uint256 totalReferendumVotes = getGovernance().getAmountOfGoldUsedForVoting(delegatee);
-    uint256 unusedReferendumVotes = delegateeTotalVotingPower.sub(totalReferendumVotes);
-    if (unusedReferendumVotes < amountToRevoke) {
-      getGovernance().removeVotesWhenRevokingDelegatedVotes(
-        delegatee,
-        delegateeTotalVotingPower.sub(amountToRevoke)
-      );
+    // A self-delegated share takes no voting power from another account, so there are no
+    // delegatee votes to remove; `unlock` clamps the account's own votes afterwards.
+    if (delegatee != delegator) {
+      uint256 delegateeTotalVotingPower = getAccountTotalGovernanceVotingPower(delegatee);
+      uint256 totalReferendumVotes = getGovernance().getAmountOfGoldUsedForVoting(delegatee);
+      uint256 unusedReferendumVotes = (delegateeTotalVotingPower - totalReferendumVotes);
+      if (unusedReferendumVotes < amountToRevoke) {
+        getGovernance().removeVotesWhenRevokingDelegatedVotes(
+          delegatee,
+          (delegateeTotalVotingPower - amountToRevoke)
+        );
+      }
     }
-    delegateeInfo.currentAmount = delegateeInfo.currentAmount.sub(amountToRevoke);
-    totalDelegatedCelo[delegatee] = totalDelegatedCelo[delegatee].sub(amountToRevoke);
+    delegateeInfo.currentAmount = (delegateeInfo.currentAmount - amountToRevoke);
+    totalDelegatedCelo[delegatee] = (totalDelegatedCelo[delegatee] - amountToRevoke);
   }
 
   function _updateDelegatedAmount(address delegator) private {
     address delegatorAccount = getAccounts().voteSignerToAccount(delegator);
     EnumerableSet.AddressSet storage delegatees = delegatorInfo[delegatorAccount].delegatees;
-    for (uint256 i = 0; i < delegatees.length(); i = i.add(1)) {
-      _updateDelegatedAmount(delegatorAccount, delegatees.get(i));
+    for (uint256 i = 0; i < delegatees.length(); i = (i + 1)) {
+      _updateDelegatedAmount(delegatorAccount, delegatees.pos(i));
     }
   }
 
@@ -915,9 +968,9 @@ contract LockedGold is
    * @param index The index of the pending withdrawal to delete.
    */
   function deletePendingWithdrawal(PendingWithdrawal[] storage list, uint256 index) private {
-    uint256 lastIndex = list.length.sub(1);
+    uint256 lastIndex = (list.length - 1);
     list[index] = list[lastIndex];
-    list.length = lastIndex;
+    list.pop();
   }
 
   /**
@@ -925,22 +978,33 @@ contract LockedGold is
    * If there is a discrepancy it can be fixed by calling `updateDelegatedAmount` function.
    * @param delegator The delegator address.
    * @param delegatee The delegatee address.
+   * @param totalLocked The delegator's total locked CELO the expected amount is sized against.
    * @return expected The expected amount.
    * @return real The real amount.
    */
   function _getDelegatorDelegateeExpectedAndRealAmount(
     address delegator,
-    address delegatee
+    address delegatee,
+    uint256 totalLocked
   ) private view returns (uint256 expected, uint256 real) {
     DelegatedInfo storage currentDelegateeInfo = delegatorInfo[delegator]
       .delegateesWithPercentagesAndAmount[delegatee];
 
     uint256 amountToDelegate = FixidityLib
-      .newFixed(getAccountTotalLockedGold(delegator))
+      .newFixed(totalLocked)
       .multiply(currentDelegateeInfo.percentage)
       .fromFixed();
 
     expected = amountToDelegate;
     real = currentDelegateeInfo.currentAmount;
+  }
+
+  /**
+   * @notice Whether the sender is the owner.
+   * @dev Kept from the Solidity 0.5 implementation: OpenZeppelin 2.5's Ownable exposed it
+   * and 4.9's does not, and the ABI behind the upgraded proxy must not lose a function.
+   */
+  function isOwner() external view returns (bool) {
+    return msg.sender == owner();
   }
 }

@@ -1,4 +1,4 @@
-pragma solidity >=0.8.7 <0.8.20;
+pragma solidity >=0.8.7 <0.9.0;
 
 // Note: This script should not include any cheatcode so that it can run in production
 
@@ -52,6 +52,7 @@ import { IFeeCurrencyDirectoryInitializer } from "@celo-contracts-8/common/inter
 import { ICeloUnreleasedTreasuryInitializer } from "@celo-contracts-8/common/interfaces/ICeloUnreleasedTreasuryInitializer.sol";
 import { IEpochManagerInitializer } from "@celo-contracts-8/common/interfaces/IEpochManagerInitializer.sol";
 import { IScoreManagerInitializer } from "@celo-contracts-8/common/interfaces/IScoreManagerInitializer.sol";
+import { IPriceFeedOracleAdapterInitializer } from "@celo-contracts-8/common/interfaces/IPriceFeedOracleAdapterInitializer.sol";
 import { IFeeCurrencyDirectory } from "@celo-contracts-8/common/interfaces/IFeeCurrencyDirectory.sol";
 import { UsingRegistry } from "@celo-contracts-8/common/UsingRegistry.sol";
 
@@ -225,6 +226,7 @@ contract Migration is Script, UsingRegistry, MigrationsConstants {
     checkUnreleasedTreasuryBalance();
     migrateEpochManager(configurationFileRawJSON);
     migrateScoreManager();
+    migratePriceFeedOracleAdapter();
     vm.stopBroadcast();
 
     initializeEpochManager(configurationFileRawJSON);
@@ -804,6 +806,15 @@ contract Migration is Script, UsingRegistry, MigrationsConstants {
     deployProxiedContract(
       "ScoreManager",
       abi.encodeWithSelector(IScoreManagerInitializer.initialize.selector)
+    );
+  }
+
+  // Deployed without feeds: the devchain has no price feeds, so the fee currencies keep
+  // SortedOracles as their oracle.
+  function migratePriceFeedOracleAdapter() public {
+    deployProxiedContract(
+      "PriceFeedOracleAdapter",
+      abi.encodeWithSelector(IPriceFeedOracleAdapterInitializer.initialize.selector)
     );
   }
 
