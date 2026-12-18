@@ -14,6 +14,7 @@
     "keeper": "node dist/index.js"
   },
   "dependencies": {
+    "@valora/viem-account-hsm-gcp": "1.2.19",
     "viem": "^2.58.0"
   },
   "devDependencies": {
