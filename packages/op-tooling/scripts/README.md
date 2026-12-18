@@ -354,6 +354,124 @@ export NEW_SAFE="0x..."
 ./migrate-ownership-to-safe.sh
 ```
 
+### `setup-zodiac-roles.sh`
+
+Configures a Safe's Zodiac Roles v2 module so a keeper EOA can call `SystemConfig.setMinBaseFee(uint64)` within 20..2000 gwei (inclusive) and revoke its own role, and nothing else. Each run builds one Safe tx: a delegatecall to `MultiSendCallOnly` batching the enabled steps.
+
+**Steps** (set to `true`; at least one):
+
+| Flag | Calls in the batch |
+| --- | --- |
+| `INIT_ZODIAC` | `ModuleProxyFactory.deployModule` (Roles proxy, owner = avatar = target = Safe), `Safe.enableModule`, `Roles.setTransactionUnwrapper` for `MultiSend` and `MultiSendCallOnly` |
+| `SET_FEE_ROLE` | `assignRoles` (grant the keeper the role), `scopeTarget` + `scopeFunction` on SystemConfig `setMinBaseFee` (conditions: `Calldata.Matches -> And -> [GreaterThan(min - 1), LessThan(max + 1)]`) |
+| `SELF_REVOKE_ROLE` | `scopeTarget` + `scopeFunction` on Roles `assignRoles` (conditions: `module == keeper`, `roleKeys == [MIN_BASE_FEE_KEEPER]`, `memberOf == [false]`), so the keeper can only remove itself. Expects the keeper to hold the role |
+
+All scopes allow no value and no delegatecall. With `SALT_NONCE=1795524226038`, the `INIT_ZODIAC` batch matches the Celo Sepolia Safe tx at nonce 19 byte for byte (pre-flight refuses to send it there, since that Roles module already exists).
+
+**Process Flow:**
+
+1. Pre-flight: SystemConfig is owned by the Safe. With `INIT_ZODIAC`, nothing is deployed at the Roles address yet; without it, Roles is enabled with owner, avatar and target set to the Safe
+2. Build the batch and print the Safe tx (`to`, `operation`, `nonce`, `data`, `safeTxHash`)
+3. Sign and execute:
+   - `SIG` unset, Safe threshold 1: execute with `PK`'s pre-validated owner signature (`v = 1`)
+   - `SIG` unset, threshold > 1: stop after printing. Owners sign `safeTxHash` (e.g. `cast wallet sign --no-hash`), then re-run with `SIG` (signatures concatenated in ascending signer address order) and any funded `PK`. On testnets with `INIT_ZODIAC`, also pass the same `SALT_NONCE`
+4. Post-checks with `eth_call` as the keeper, per enabled step: Roles enabled and owned by the Safe; min and max fee allowed, min - 1 and max + 1 revert; self-revoke allowed, self-grant and revoking another member revert
+
+The Roles address is the CREATE2 address from `ModuleProxyFactory.deployModule(mastercopy, setUp(Safe, Safe, Safe), SALT_NONCE)`, so it is known before deployment. Mainnet pins `SALT_NONCE` to `1797344279489` (a ms timestamp, as the Zodiac app uses) and refuses any other value, so every run targets the same Roles address. On testnets, where Roles already exists, `INIT_ZODIAC` defaults `SALT_NONCE` to the current time in milliseconds; the script prints it, reuse it for every later run against that Roles module.
+
+**Configuration:**
+
+| Parameter | `havoc` | `chaos` | `sepolia` (Celo Sepolia) | `mainnet` (Celo Mainnet) |
+| --- | --- | --- | --- | --- |
+| L1 | Ethereum Sepolia | Ethereum Sepolia | Ethereum Sepolia | Ethereum Mainnet |
+| Safe | `0x3Da8387E062A4B93EF08E84812b4bcbbBa7a0c3d` | `0x6F8DB5374003c9ffa7084d8b65c57655963766a9` | `0x769b480A8036873a2a5EB01FE39278e5Ab78Bb27` | `0x9Eb44Da23433b5cAA1c87e35594D15FcEb08D34d` (cLabs, 6-of-8) |
+| Roles module | `0xD33a8755B4E57fb67da6c30A5f9034146E2cbEDD` | `0x9A25668C97B68cD19541F7fA7073B56f834dC8fF` | `0xad1058cafa8FEE9E21558f9728fBF8F5da4Ed334` | `0x01d5E9Aa424a69eF624acd371Cd0Cf0dD12f98f9` (not deployed yet) |
+| Salt nonce | `1795431469695` | `1795518920698` | `1795524226038` | `1797344279489` |
+| SystemConfig | `0xaFc6Fa968aEBf7B4030F4AcAE02DA34C3287BC78` | `0x6bAf5959Cc06a39793c338E6586f49473C731b4c` | `0x760a5F022C9940f4A074e0030be682F560d29818` | `0x89E31965D844a309231B1f17759Ccaf1b7c09861` |
+| Keeper | `0x899a864C6bE2c573a98d8493961F4D4c0F7Dd0CC` | `0x865d05C8bB46E7AF16D6Dc99ddfb2e64BBec1345` | `0x8Af6f11c501c082bD880B3ceC83e6bB249Fa32c9` | `0xc3f5cDd4E8413b0535b55B8457Ae9A8B7AafA488` |
+| Role key | `MIN_BASE_FEE_KEEPER` (bytes32 string) | same | same | same |
+
+Shared Zodiac and Safe contracts, same on Ethereum Sepolia and Mainnet: ModuleProxyFactory `0x000000000000aDdB49795b0f9bA5BC298cDda236`, Roles mastercopy `0xF2964CE6161ce0e75964Fe7927cE114cb0B283D5`, MultiSend `0x38869bf66a61cF6bDB996A6aE40D5853Fd43B526`, MultiSendCallOnly `0x9641d764fc13c8B624c04430C7356C1C7C8102e2`, MultiSendUnwrapper `0xB4Cd4bb764C089f20DA18700CE8bc5e49F369efD`.
+
+**Environment Variables:**
+
+- `L1_RPC_URL` (required) - RPC URL for the L1 network
+- `NETWORK` (required) - Network identifier (`havoc`, `chaos`, `sepolia` or `mainnet`)
+- `INIT_ZODIAC`, `SET_FEE_ROLE`, `SELF_REVOKE_ROLE` - Steps to include (`true`)
+- `PK` - Private key that sends the Safe tx (a Safe owner when `SIG` is unset)
+- `SIG` (optional) - Safe owner signatures on `safeTxHash`
+- `SALT_NONCE` - Roles salt nonce. Defaults to the network's value (table above). On testnets with `INIT_ZODIAC`: defaults to the current time in ms, required when re-running with `SIG`
+
+**Example Execution:**
+
+```bash
+# Celo Sepolia: add self-revoke to the existing setup (threshold 1)
+NETWORK=sepolia SELF_REVOKE_ROLE=true L1_RPC_URL="https://..." PK="0x..." ./setup-zodiac-roles.sh
+
+# Mainnet: print the Safe tx and safeTxHash for signing
+NETWORK=mainnet INIT_ZODIAC=true SET_FEE_ROLE=true SELF_REVOKE_ROLE=true \
+  L1_RPC_URL="https://..." ./setup-zodiac-roles.sh
+
+# Mainnet: execute with collected signatures
+NETWORK=mainnet INIT_ZODIAC=true SET_FEE_ROLE=true SELF_REVOKE_ROLE=true \
+  SIG="0x..." L1_RPC_URL="https://..." PK="0x..." ./setup-zodiac-roles.sh
+```
+
+On a mainnet fork, `../fork/mock-mainnet.sh` makes the cLabs Safe a 2-of-2 of `MOCKED_SIGNER_1` and `MOCKED_SIGNER_2`; sign `safeTxHash` with both keys and pass them as `SIG`.
+
+**Mainnet Signing Ceremony:**
+
+1. Each signer runs the print command above on their own RPC and checks that `safeTxHash` and `data` match the coordinator's, and that the output shows Roles `0x01d5E9Aa424a69eF624acd371Cd0Cf0dD12f98f9`, keeper `0xc3f5cDd4E8413b0535b55B8457Ae9A8B7AafA488` and 9 batch calls. The Safe UI decodes the same `to`/`data`/`operation`/`nonce` for a second look.
+2. `safeTxHash` includes the Safe nonce read at print time. If any other cLabs Safe tx executes first, every collected signature becomes invalid: re-run the print step right before signing, and queue nothing else at that nonce.
+3. Sign `safeTxHash`:
+   - Software key: `cast wallet sign --no-hash --private-key "$KEY" "$SAFE_TX_HASH"`
+   - Hardware wallet: sign the same tx through the Safe UI (EIP-712), or `cast wallet sign --ledger "$SAFE_TX_HASH"` (eth_sign) and add 4 to the last byte (`v`), which tells the Safe it is an eth_sign signature
+4. Concatenate the signatures in ascending signer address order into `SIG` and execute. A bad or missing signature makes `cast send` fail with the Safe's `GS0xx` error, and nothing is sent.
+5. Before the keeper acts, fund it with ETH for gas. `set-min-base-fee.sh` does not support `mainnet` yet; until then, call `execTransactionWithRole` on Roles directly, as in the revoke command below.
+
+The keeper then sets the fee with `set-min-base-fee.sh` (`havoc`, `chaos` and `sepolia` only). To give up the role, the keeper runs (`$ROLES` from the table above):
+
+```bash
+ROLE_KEY=$(cast format-bytes32-string MIN_BASE_FEE_KEEPER)
+KEEPER=$(cast wallet address --private-key "$PK")
+cast send "$ROLES" "execTransactionWithRole(address,uint256,bytes,uint8,bytes32,bool)" \
+  "$ROLES" 0 "$(cast calldata "assignRoles(address,bytes32[],bool[])" "$KEEPER" "[$ROLE_KEY]" "[false]")" \
+  0 "$ROLE_KEY" true --private-key "$PK" -r "$L1_RPC_URL"
+```
+
+Only the Safe can grant the role again, by re-running this script with `SET_FEE_ROLE=true`.
+
+### `set-min-base-fee.sh`
+
+Sets `SystemConfig.minBaseFee` as the keeper, by calling `execTransactionWithRole` on the Roles module with role `MIN_BASE_FEE_KEEPER`. Only values in 20..2000 gwei pass; the role rejects anything else.
+
+**Process Flow:**
+
+1. Read the current `minBaseFee`; exit if it already equals the new value
+2. Simulate the call with `eth_call` as the keeper; exit on revert (value out of range, or `PK` is not the keeper)
+3. Send the transaction (skipped with `DRY_RUN=1`) and check that `minBaseFee()` now equals the new value
+
+**Required Environment Variables:**
+
+- `L1_RPC_URL` - RPC URL for the L1 network
+- `PK` - Private key of the network's keeper (see the `setup-zodiac-roles.sh` table), funded with ETH for gas (~101k gas)
+- `NETWORK` - Network identifier (`havoc`, `chaos` or `sepolia`)
+- `MIN_BASE_FEE_WEI` - New minimum base fee in wei
+
+**Optional Environment Variables:**
+
+- `DRY_RUN` - Set to `1` to simulate only
+
+**Example Execution:**
+
+```bash
+# 25 gwei
+NETWORK=havoc L1_RPC_URL="https://..." PK="0x..." MIN_BASE_FEE_WEI=25000000000 ./set-min-base-fee.sh
+
+# Simulate only
+NETWORK=chaos L1_RPC_URL="https://..." PK="0x..." MIN_BASE_FEE_WEI=25000000000 DRY_RUN=1 ./set-min-base-fee.sh
+```
+
 ### `SafePruneGamesFromStorage.s.sol`
 
 Safe multisig version of `PruneGamesFromStorage.s.sol`. Prunes games from DisputeGameFactory storage via a Gnosis Safe transaction. Uses the same temporary upgrade pattern as the non-Safe version: deploys DisputeGameFactoryPrunner via deterministic CREATE2, upgrades the factory via `upgradeAndCall`, prunes, then restores the original implementation. Includes a MAX_PRUNE=500 limit per execution.
