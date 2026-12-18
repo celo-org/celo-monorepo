@@ -87,8 +87,9 @@ echo "  OK"
 [ "${DRY_RUN:-}" = "1" ] && echo "DRY_RUN=1, not sending" && exit 0
 
 echo "--- Send"
-RESULT=$(cast send "$ROLES" "$EXEC_SIG" "$SYSTEM_CONFIG" 0 "$CALLDATA" 0 "$ROLE_KEY" true \
-    --private-key "$PK" -r "$L1_RPC_URL" --json | jq -r '"\(.status) \(.transactionHash)"')
+RECEIPT=$(cast send "$ROLES" "$EXEC_SIG" "$SYSTEM_CONFIG" 0 "$CALLDATA" 0 "$ROLE_KEY" true \
+    --private-key "$PK" -r "$L1_RPC_URL" --json) || fail "cast send failed: $RECEIPT"
+RESULT=$(jq -r '"\(.status) \(.transactionHash)"' <<<"$RECEIPT")
 echo "  status=${RESULT% *} tx=${RESULT#* }"
 [ "${RESULT% *}" = "0x1" ] || fail "transaction reverted"
 
