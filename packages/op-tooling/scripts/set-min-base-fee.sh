@@ -2,7 +2,7 @@
 #
 # Sets SystemConfig.minBaseFee as the keeper, through the Safe's Zodiac Roles
 # module (role MIN_BASE_FEE_KEEPER, see setup-zodiac-roles.sh). The role only
-# allows setMinBaseFee within 20..2000 gwei; anything else reverts.
+# allows setMinBaseFee within 60..6000 gwei; anything else reverts.
 #
 # Required env vars (set externally):
 #   L1_RPC_URL        - L1 (Sepolia) RPC endpoint
@@ -80,7 +80,7 @@ echo "--- Simulate"
 if ! SIM=$(cast call "$ROLES" "$EXEC_SIG(bool)" "$SYSTEM_CONFIG" 0 "$CALLDATA" 0 "$ROLE_KEY" true \
     --from "$KEEPER" -r "$L1_RPC_URL" 2>&1); then
     echo "$SIM"
-    fail "simulation reverted: value outside 20..2000 gwei or $KEEPER is not the keeper"
+    fail "simulation reverted: value outside 60..6000 gwei or $KEEPER is not the keeper"
 fi
 echo "  OK"
 

@@ -10,7 +10,7 @@
 #   SELF_REVOKE_ROLE  scope assignRoles so the keeper can only remove itself
 #
 # Keeper permissions (no ETH value, no delegatecall, anything else rejected):
-#   SystemConfig.setMinBaseFee(uint64)            20 gwei <= fee <= 2000 gwei
+#   SystemConfig.setMinBaseFee(uint64)            60 gwei <= fee <= 6000 gwei
 #   Roles.assignRoles(address,bytes32[],bool[])   only (keeper, [MIN_BASE_FEE_KEEPER], [false])
 # Scopes are only added; earlier grants on the role stay.
 #
@@ -72,8 +72,8 @@ MULTISEND_CALL_ONLY=0x9641d764fc13c8B624c04430C7356C1C7C8102e2
 MULTISEND_UNWRAPPER=0xB4Cd4bb764C089f20DA18700CE8bc5e49F369efD
 
 ROLE_KEY=$(cast format-bytes32-string MIN_BASE_FEE_KEEPER)
-MIN_FEE=20000000000   # 20 gwei
-MAX_FEE=2000000000000 # 2000 gwei
+MIN_FEE=60000000000   # 60 gwei
+MAX_FEE=6000000000000 # 6000 gwei
 
 ZERO=0x0000000000000000000000000000000000000000
 DELEGATECALL=1

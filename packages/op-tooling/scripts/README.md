@@ -356,7 +356,7 @@ export NEW_SAFE="0x..."
 
 ### `setup-zodiac-roles.sh`
 
-Configures a Safe's Zodiac Roles v2 module so a keeper EOA can call `SystemConfig.setMinBaseFee(uint64)` within 20..2000 gwei (inclusive) and revoke its own role, and nothing else. Each run builds one Safe tx: a delegatecall to `MultiSendCallOnly` batching the enabled steps.
+Configures a Safe's Zodiac Roles v2 module so a keeper EOA can call `SystemConfig.setMinBaseFee(uint64)` within 60..6000 gwei (inclusive) and revoke its own role, and nothing else. Each run builds one Safe tx: a delegatecall to `MultiSendCallOnly` batching the enabled steps.
 
 **Steps** (set to `true`; at least one):
 
@@ -443,7 +443,7 @@ Only the Safe can grant the role again, by re-running this script with `SET_FEE_
 
 ### `set-min-base-fee.sh`
 
-Sets `SystemConfig.minBaseFee` as the keeper, by calling `execTransactionWithRole` on the Roles module with role `MIN_BASE_FEE_KEEPER`. Only values in 20..2000 gwei pass; the role rejects anything else.
+Sets `SystemConfig.minBaseFee` as the keeper, by calling `execTransactionWithRole` on the Roles module with role `MIN_BASE_FEE_KEEPER`. Only values in 60..6000 gwei pass; the role rejects anything else.
 
 **Process Flow:**
 
