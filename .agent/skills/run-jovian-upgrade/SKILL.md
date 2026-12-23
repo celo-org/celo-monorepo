@@ -411,7 +411,7 @@ with skipped phases marked as explicit SKIP TODOs). Use these exact subjects ver
 | T33 | CP3.3 — x-ray offer                                                  | §5.33   |
 | T34 | CP3.4 — checkpoint gate                                              | §5.34   |
 | T35 | Phase 7 — final comparison table                                     | §5.35   |
-| T36 | Phase 8 — execute exec-basefee.sh (if INCLUDE_BASEFEE=yes) OR SKIP   | §5.36   |
+| T36 | Phase 8 — execute exec-upgrade.sh mainnet basefee (if INCLUDE_BASEFEE=yes) OR SKIP | §5.36 |
 | T37 | CP4.1 — post-basefee queries (only if T36 executed)                  | §5.37   |
 | T38 | CP4.2 — render PASS/FAIL table                                       | §5.38   |
 | T39 | CP4.3 — x-ray offer                                                  | §5.39   |
@@ -1151,7 +1151,7 @@ Tier: `haiku`.
 2. Verify `$CELO_ROOT/secrets/.env.signers.basefee` exists (T02 should have already
    checked when INCLUDE_BASEFEE=yes) — else FAIL with
    "decrypt first via `./scripts/key_placer.sh decrypt`".
-3. `cd $CELO_ROOT/packages/op-tooling/exec && PK=<real DEPLOYER_PK> RPC_URL=$RPC_URL ./exec-basefee.sh`.
+3. `cd $CELO_ROOT/packages/op-tooling/exec && PK=<real DEPLOYER_PK> RPC_URL=$RPC_URL ./exec-upgrade.sh mainnet basefee`.
 Grep for `status 1 (success)`.
 
 **Task (Mode A OR INCLUDE_BASEFEE=no)**: `STATUS: SKIP` with verbatim reason per

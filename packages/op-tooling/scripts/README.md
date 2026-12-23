@@ -421,6 +421,8 @@ On a mainnet fork, `../fork/mock-mainnet.sh` makes the cLabs Safe a 2-of-2 of `M
 
 **Mainnet Signing Ceremony:**
 
+The mainnet signatures were collected with CeloSuperchainOps (`dynamic-fee-zodiac`: same `data`, refund receiver `0x95FFAC468e37DdeEF407FfEf18f0cC9E86D8f13B`, safeTxHash `0x79cc436082b18191918ef65cc07a2dc67c9277360344c0eab1f5186ce1bc276e` at nonce 36). They don't match the refund-free hash printed here, so execute with `../exec/exec-upgrade.sh mainnet dynamic-fee-zodiac`.
+
 1. Each signer runs the print command above on their own RPC and checks that `safeTxHash` and `data` match the coordinator's, and that the output shows Roles `0x01d5E9Aa424a69eF624acd371Cd0Cf0dD12f98f9`, keeper `0xc3f5cDd4E8413b0535b55B8457Ae9A8B7AafA488` and 9 batch calls. The Safe UI decodes the same `to`/`data`/`operation`/`nonce` for a second look.
 2. `safeTxHash` includes the Safe nonce read at print time. If any other cLabs Safe tx executes first, every collected signature becomes invalid: re-run the print step right before signing, and queue nothing else at that nonce.
 3. Sign `safeTxHash`:
