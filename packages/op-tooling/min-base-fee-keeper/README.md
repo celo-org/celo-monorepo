@@ -30,7 +30,7 @@ As a daily Google Cloud Function, with the key and RPC URL in Secret Manager:
 ```bash
 gcloud functions deploy min-base-fee-keeper --gen2 --runtime=nodejs22 --region=<region> \
   --source=. --entry-point=keeper --trigger-http --no-allow-unauthenticated --timeout=300s \
-  --set-env-vars=NETWORK=mainnet,ROLES=<roles> \
+  --max-instances=1 --set-env-vars=NETWORK=mainnet,ROLES=<roles> \
   --set-secrets=L1_RPC_URL=<rpc-secret>:latest,KEEPER_PRIVATE_KEY=<key-secret>:latest
 gcloud scheduler jobs create http min-base-fee-keeper --location=<region> \
   --schedule='0 12 * * *' --uri=<function-url> --http-method=POST --attempt-deadline=320s \
