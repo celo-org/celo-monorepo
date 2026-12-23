@@ -409,13 +409,16 @@ safe_tx_hash() {
 # Execute Safe transaction.
 # Usage: safe_exec <safe> <to> <data> <operation> <sig> [extra cast send args...]
 safe_exec() {
-  local safe=$1 to=$2 data=$3 op=$4 sig=$5; shift 5
-  cast send "$safe" \
+  local safe=$1 to=$2 data=$3 op=$4 sig=$5 receipt; shift 5
+  receipt=$(cast send "$safe" \
     "execTransaction(address,uint256,bytes,uint8,uint256,uint256,uint256,address,address,bytes)" \
     "$to" $VALUE "$data" "$op" $SAFE_TX_GAS $BASE_GAS $GAS_PRICE $GAS_TOKEN $REFUND_RECEIVER "$sig" \
     --private-key $PK \
     -r $RPC_URL \
-    "$@"
+    "$@")
+  echo "$receipt"
+  # cast send exits 0 when a mined tx reverts
+  grep -qE '^status +1 ' <<<"$receipt" || { echo "Transaction reverted" >&2; exit 1; }
 }
 
 # Chaos and Havoc: single-owner Safe (threshold 1) -- direct sign + exec.
@@ -436,7 +439,7 @@ if [ "$NETWORK" = "chaos" ] || [ "$NETWORK" = "havoc" ]; then
   echo "Tx hash: $SAFE_TX_HASH"
   SAFE_SIG=$(cast wallet sign --no-hash $SAFE_TX_HASH --private-key $PK)
   echo "--- Exec ---"
-  safe_exec $SAFE_ADDRESS $TARGET_ADDRESS "$CALLDATA" $OP_DELEGATECALL "$SAFE_SIG" --gas-limit 16000000
+  safe_exec $SAFE_ADDRESS $TARGET_ADDRESS "$CALLDATA" $OP_DELEGATECALL "$SAFE_SIG"
   echo "Upgrade executed"
   echo "--------- EOF ---------"
   exit 0
@@ -503,7 +506,7 @@ else
   PARENT_SIG=0x000000000000000000000000${COUNCIL_SAFE_ADDRESS:2}000000000000000000000000000000000000000000000000000000000000000001000000000000000000000000${CLABS_SAFE_ADDRESS:2}000000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000
 fi
 echo "Parent sig: $PARENT_SIG"
-safe_exec $PARENT_SAFE_ADDRESS $TARGET_ADDRESS "$CALLDATA" $OP_DELEGATECALL "$PARENT_SIG" --gas-limit 16000000
+safe_exec $PARENT_SAFE_ADDRESS $TARGET_ADDRESS "$CALLDATA" $OP_DELEGATECALL "$PARENT_SIG"
 echo "Upgrade executed"
 echo "--- Parent done ---"
 

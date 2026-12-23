@@ -81,8 +81,10 @@ NONCE=${NONCE:-$(cast nonce "$FROM" --block pending --rpc-url "$L2_RPC_URL")}
 # 2. Gas estimate. eth_estimateGas accepts feeCurrency so the estimate covers the extra
 #    overhead of debiting/crediting the ERC20, which a native estimate would miss.
 VALUE_HEX=$(minhex "$VALUE")
+# JSON-RPC quantities differ from RLP: zero is 0x0 and leading zeros are rejected (op-geth).
+VALUE_QTY=$(python3 -c 'import sys; print(hex(int(sys.argv[1], 0)))' "$VALUE")
 EST=$(cast rpc eth_estimateGas \
-  "{\"from\":\"$FROM\",\"to\":\"$TO\",\"value\":\"$VALUE_HEX\",\"data\":\"$DATA\",\"feeCurrency\":\"$FEE_CURRENCY\"}" \
+  "{\"from\":\"$FROM\",\"to\":\"$TO\",\"value\":\"$VALUE_QTY\",\"data\":\"$DATA\",\"feeCurrency\":\"$FEE_CURRENCY\"}" \
   --rpc-url "$L2_RPC_URL" | tr -d '"')
 GAS_LIMIT=${GAS_LIMIT:-$(scale_hex "$EST" "$GAS_MULTIPLIER")}
 
@@ -98,7 +100,7 @@ h = format(total, "x")
 if len(h) % 2:
     h = "0" + h
 print("0x" + h)
-' "$GAS_PRICE" "$TIP" "$FEE_MULTIPLIER")}
+' "$GAS_PRICE" "$MAX_PRIORITY_FEE_PER_GAS" "$FEE_MULTIPLIER")}
 
 log "  chainId      : $CHAIN_ID"
 log "  nonce        : $NONCE"
