@@ -461,13 +461,16 @@ safe_tx_hash() {
 # Execute Safe transaction.
 # Usage: safe_exec <safe> <to> <data> <operation> <sig> [extra cast send args...]
 safe_exec() {
-  local safe=$1 to=$2 data=$3 op=$4 sig=$5; shift 5
-  cast send "$safe" \
+  local safe=$1 to=$2 data=$3 op=$4 sig=$5 receipt; shift 5
+  receipt=$(cast send "$safe" \
     "execTransaction(address,uint256,bytes,uint8,uint256,uint256,uint256,address,address,bytes)" \
     "$to" $VALUE "$data" "$op" $SAFE_TX_GAS $BASE_GAS $GAS_PRICE $GAS_TOKEN $REFUND_RECEIVER "$sig" \
     --private-key $PK \
     -r $RPC_URL \
-    "$@"
+    "$@")
+  echo "$receipt"
+  # cast send exits 0 on a reverted tx when --gas-limit skips estimation
+  grep -qE '^status +1 ' <<<"$receipt" || { echo "Transaction reverted" >&2; exit 1; }
 }
 
 # Chaos and Havoc: single-owner Safe (threshold 1) -- direct sign + exec.
