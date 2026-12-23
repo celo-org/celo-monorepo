@@ -104,6 +104,6 @@ packages/protocol/types/typechain-mento/*.d.ts
 # Ignore generated credentials from google-github-actions/auth
 gha-creds-*.json
 
-# agent files
+# Agent files
 .omo
 .omc
