@@ -32,6 +32,11 @@
     protobufjs "^7.5.5"
     yargs "^17.7.2"
 
+"@isaacs/nonrecursive-glob-match@^1.1.10":
+  version "1.1.10"
+  resolved "https://registry.yarnpkg.com/@isaacs/nonrecursive-glob-match/-/nonrecursive-glob-match-1.1.10.tgz#b3087b177b0e6530bdfc550cd26a56e1ed18d338"
+  integrity sha512-pQMvZGBgtTvvolXXMI9LP5wlvBWgSXYV9tsjn46E7oh6+LSm+xKCLwBEGblk6XUlyjcbKd1m4khoIwaiMCXs+w==
+
 "@js-sdsl/ordered-map@^4.4.2":
   version "4.4.2"
   resolved "https://registry.yarnpkg.com/@js-sdsl/ordered-map/-/ordered-map-4.4.2.tgz#9299f82874bab9e4c7f9c48d865becbfe8d6907c"
@@ -204,7 +209,7 @@ bignumber.js@^9.0.0:
   resolved "https://registry.yarnpkg.com/bignumber.js/-/bignumber.js-9.3.1.tgz#759c5aaddf2ffdc4f154f7b493e1c8770f88c4d7"
   integrity sha512-Ko0uX15oIUS7wJ3Rb30Fs6SkVbLmPBAKdlm7q9+ak9bbIeFf0MwuBsQV6z7+X768/cHsfg+WlysDWJcmthjsjQ==
 
-brace-expansion@^5.0.8:
+brace-expansion@^5.1.6:
   version "5.1.6"
   resolved "https://registry.yarnpkg.com/brace-expansion/-/brace-expansion-5.1.6.tgz#a02ee8a59184a210f9af961ee23db89191a1e107"
   integrity sha512-5lEFQ+l0ycwynRkc7f9Cny32Pe2tmBvE2G7qtlXR+bFo270j9N0v5pUDuJQDzbzFPwVjEEijs70FMeAnv4bsSw==
@@ -341,14 +346,14 @@ get-caller-file@^2.0.5:
   resolved "https://registry.yarnpkg.com/get-caller-file/-/get-caller-file-2.0.5.tgz#4f94412a82db32f36e3b0b9741f8a97feb031f7e"
   integrity sha512-DyFP3BM/3YHTQOCUL/w0OZHR0lpKeGrxotcHWcqNEdnltqFwXVfhEBQ94eIo34AfQpo0rGki4cyIiftY06h2Fg==
 
-glob@13.0.7, glob@^10.3.7:
-  version "13.0.7"
-  resolved "https://registry.yarnpkg.com/glob/-/glob-13.0.7.tgz#6cc3139d83abc42119391aad16274b5e1f3b9e56"
-  integrity sha512-wfsFgXQ8A3SEI9XGf7Nl3Y9l7ffSrGh7SUCT7vU/2CzYPep9kjxAn1S40F9OPKxAMGCVl7HtNlJhrCJUeUq83g==
+glob@14.0.9, glob@^10.3.7:
+  version "14.0.9"
+  resolved "https://registry.yarnpkg.com/glob/-/glob-14.0.9.tgz#be87ef7a3dbf685daa142223d1df18bfb8587566"
+  integrity sha512-b/6Wnp44YaDWEjgsUduPeOq2X/1/ZvhRpSOwKI5+QpCtLKGpCydMXuQDcmiqFOVosTOoI+g7vXwZrmpz9bU9Lw==
   dependencies:
-    minimatch "^10.2.2"
+    minimatch "^11.0.8"
     minipass "^7.1.3"
-    path-scurry "^2.0.2"
+    path-scurry "^3.0.0"
 
 google-auth-library@10.5.0:
   version "10.5.0"
@@ -468,12 +473,13 @@ lru-cache@^11.0.0:
   resolved "https://registry.yarnpkg.com/lru-cache/-/lru-cache-11.6.6.tgz#b23a420b6a7ec7ab2223fc4ac8ae9a11f0ecaf9a"
   integrity sha512-Heyr7jU6mBSH7OHibrSrq9YqnGbWmIoYpJgGwhht+5bKBRHK1yPNf/OFk+1MnWTewID1IoALBqctcte5zvu/Kw==
 
-minimatch@^10.2.2:
-  version "10.2.6"
-  resolved "https://registry.yarnpkg.com/minimatch/-/minimatch-10.2.6.tgz#fd956bbe0b77241e9f15ac5dccb1c638060968ef"
-  integrity sha512-vpLQEs+VLCr1nU0BXS07maYoFwlDAH0gngQuuttxIwutDFEMHq2blX+8vpgxDdK3J1PwjCJiep77OitTZ4Ll1A==
+minimatch@^11.0.8:
+  version "11.0.22"
+  resolved "https://registry.yarnpkg.com/minimatch/-/minimatch-11.0.22.tgz#eef35019c2e2b3b780b7086ff562538de56e56d0"
+  integrity sha512-1/hfIjxy9W/DwrhEJSixQiEok82IMlLFK8Wsov3AkQrDz4nYD2jkRhSApxw0enJAodDGUf6Z14aS0IFj5f9SxA==
   dependencies:
-    brace-expansion "^5.0.8"
+    "@isaacs/nonrecursive-glob-match" "^1.1.10"
+    brace-expansion "^5.1.6"
 
 minipass@^7.1.2, minipass@^7.1.3:
   version "7.1.3"
@@ -525,10 +531,10 @@ ox@0.14.67:
     abitype "^1.2.3"
     eventemitter3 "5.0.1"
 
-path-scurry@^2.0.2:
-  version "2.0.2"
-  resolved "https://registry.yarnpkg.com/path-scurry/-/path-scurry-2.0.2.tgz#6be0d0ee02a10d9e0de7a98bae65e182c9061f85"
-  integrity sha512-3O/iVVsJAPsOnpwWIeD+d6z/7PmqApyQePUtCndjatj/9I5LylHvt5qluFaBT3I5h3r1ejfR056c+FCv+NnNXg==
+path-scurry@^3.0.0:
+  version "3.0.3"
+  resolved "https://registry.yarnpkg.com/path-scurry/-/path-scurry-3.0.3.tgz#c62767ea4ee5ed008105041b93586d4df7f288b6"
+  integrity sha512-Ie3c3F+7WJOUCr0r8V8uEunY5Sj4PGFDoBZvFw7JmHJs/+H5GZK+GsIM8tHMcZy7c27Zj+U1NOcVzqlC7tBJpg==
   dependencies:
     lru-cache "^11.0.0"
     minipass "^7.1.2"
