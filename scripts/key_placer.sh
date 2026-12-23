@@ -19,6 +19,8 @@ files=(
   "secrets/.env.signers.succinct210:celo-testnet-production"
   "secrets/.env.signers.eigendacertv3:celo-testnet-production"
   "secrets/.env.signers.succinct220:celo-testnet-production"
+  "secrets/.env.signers.challenger:celo-testnet-production"
+  "secrets/.env.signers.zodiac:celo-testnet-production"
 )
 
 if [[ -z "$1" ]]; then

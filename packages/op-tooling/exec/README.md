@@ -5,7 +5,7 @@ This directory contains scripts for executing OPCM upgrade transactions through 
 ## Prerequisites
 
 - Valid signatures from desired Multisig signatories for transaction execution
-- For scripts that load signatures from file (`exec-upgrade.sh`, `exec-basefee.sh`): Decrypted signer files are required. Run from repo root:
+- For mainnet upgrades in `exec-upgrade.sh` (signatures loaded from file): Decrypted signer files are required. Run from repo root:
   ```bash
   ./scripts/key_placer.sh decrypt
   ```
@@ -22,21 +22,23 @@ This directory contains scripts for executing OPCM upgrade transactions through 
   - `secrets/.env.signers.basefee`
   - `secrets/.env.signers.eigendacertv3`
   - `secrets/.env.signers.succinct220`
+  - `secrets/.env.signers.challenger`
+  - `secrets/.env.signers.zodiac`
 
 ## Scripts
 
 ### `exec-upgrade.sh`
 
-Unified runner for executing OPCM upgrade transactions through the complete multisig approval chain. Replaces previous per-upgrade scripts.
+Unified runner for executing upgrade transactions through the complete multisig approval chain, or through the cLabs Safe alone. Replaces previous per-upgrade scripts.
 
 **Features:**
 
 - Unified runner for all historical and current upgrades
 - Supports positional arguments for network and version selection
-- Extensive support for Mainnet (11 versions) and Sepolia (5 versions)
+- Extensive support for Mainnet (14 versions) and Sepolia (5 versions)
 - Chaos support (`v4`, `v5`, `succ-v2`) as a single-owner Safe (threshold 1) with calldata built dynamically at runtime
 - `cgt-v2`: Celo mainnet and Sepolia are **TBD** and fail fast, pointing at CeloSuperchainOps. Chaos and Havoc run the whole migration as one atomic Safe transaction, calldata read from a JSON bundle
-- Handles both 2-tier and 3-tier nested Safe approval flows
+- Handles 2-tier and 3-tier nested Safe approval flows, and proposals the cLabs Safe executes itself (versions without a Parent nonce)
 - Dynamic parent signature ordering based on network-specific Safe addresses
 - Per-version `REFUND_RECEIVER` configuration to maintain signature validity
 
@@ -73,6 +75,9 @@ PK=0x... RPC_URL=... ./exec-upgrade.sh <network> <version>
 | mainnet | succ-v210 | 2-tier | `0x95ffac…` | `secrets/.env.signers.succinct210` |
 | mainnet | eigenda-cert-v3 | 2-tier | `0x95ffac…` | `secrets/.env.signers.eigendacertv3` |
 | mainnet | succ-v220 | 3-tier (GC) | `0x3bec6…` | `secrets/.env.signers.succinct220` |
+| mainnet | basefee | cLabs only | `0x95ffac…` | `secrets/.env.signers.basefee` |
+| mainnet | remove-challenger | cLabs only | `0x95ffac…` | `secrets/.env.signers.challenger` |
+| mainnet | dynamic-fee-zodiac | cLabs only | `0x95ffac…` | `secrets/.env.signers.zodiac` |
 | mainnet | cgt-v2 | **TBD** | — | not wired; sign via CeloSuperchainOps |
 | sepolia | v4 | 2-tier (1-of-2 children) | `0x5e60d…` | inline |
 | sepolia | v5 | 2-tier (1-of-2 children) | `0x5e60d…` | inline |
@@ -90,7 +95,7 @@ For `cgt-v2` the refund receiver is the deployment key's own address (derived at
 
 **Adding a New Upgrade:**
 
-To add a new upgrade, paste a new `"network-version")` case block in `exec-upgrade.sh`. Fill in the required fields: `USE_GC`, `REFUND_RECEIVER`, signer source, nonces, target address, and calldata. This provides a single place to edit for new releases.
+To add a new upgrade, paste a new `"network-version")` case block in `exec-upgrade.sh`. Fill in the required fields: `USE_GC`, `REFUND_RECEIVER`, signer source, nonces, target address, and calldata. For a proposal the cLabs Safe executes itself, leave out `PARENT_SAFE_NONCE` (and the Council fields) and set `OPERATION`. This provides a single place to edit for new releases.
 
 **Multisig Addresses:**
 
@@ -125,6 +130,11 @@ PK="0x..." ./exec-upgrade.sh mainnet succ-v1
 # Mainnet 2-tier
 PK="0x..." ./exec-upgrade.sh mainnet succ-v201
 
+# Mainnet cLabs Safe only
+PK="0x..." ./exec-upgrade.sh mainnet basefee
+PK="0x..." ./exec-upgrade.sh mainnet remove-challenger
+PK="0x..." ./exec-upgrade.sh mainnet dynamic-fee-zodiac
+
 # Sepolia
 PK="0x..." ./exec-upgrade.sh sepolia succ-v210
 
@@ -138,53 +148,6 @@ PK=0x... RPC_URL=... SUCCINCT_IMPL=0x... ./exec-upgrade.sh chaos succ-v2
 export PK=0x... RPC_URL=... BUNDLE_PATH=/abs/path/deployments/cgt-bundle.json
 ./exec-upgrade.sh chaos cgt-v2   # 5 tasks
 ./exec-upgrade.sh havoc cgt-v2   # 5 tasks
-```
-
-### `exec-basefee.sh`
-
-Executes the base fee update proposal directly through the cLabs Safe (no Parent/Council chain). Sets minimum base fee and DA footprint gas scalar on SystemConfig via MultiSend delegatecall. Must run after Jovian upgrade (v4 + v5 + succ-v2) completes, which transfers SystemConfig ownership to cLabs.
-
-**Features:**
-
-- Direct cLabs Safe execution (6-of-8 ECDSA signatures)
-- Loads signatures from `secrets/.env.signers.basefee`
-- Builds MultiSend calldata dynamically (same as CeloSuperchainOps sign-basefee.sh)
-- Delegatecalls MultiSend to batch `setMinBaseFee` + `setDAFootprintGasScalar`
-
-**Required Environment Variables:**
-
-- `PK` - Private key for transaction execution
-
-**Optional Environment Variables:**
-
-- `RPC_URL` - RPC endpoint (defaults to `http://127.0.0.1:8545`)
-
-**Required Files:**
-
-- `secrets/.env.signers.basefee` - Decoded signers file (must be decrypted before running)
-
-**Configuration:**
-
-| Parameter    | Value                                                    |
-| ------------ | -------------------------------------------------------- |
-| Safe         | `0x9Eb44Da23433b5cAA1c87e35594D15FcEb08D34d` (cLabs)     |
-| Target       | `0x9641d764fc13c8B624c04430C7356C1C7C8102e2` (MultiSend) |
-| SystemConfig | `0x89E31965D844a309231B1f17759Ccaf1b7c09861`             |
-| cLabs Nonce  | 27 (after v4=24, v5=25, succ-v2=26)                      |
-| Min Base Fee | 25000000000 wei (25 gwei)                                |
-| DA Scalar    | 1                                                        |
-
-**Signers:**
-
-| Safe  | Count | Threshold | Address suffixes             |
-| ----- | ----- | --------- | ---------------------------- |
-| cLabs | 6     | 6-of-8    | 21e, 4D8, 74b, 812, 8b4, E00 |
-
-**Example Execution:**
-
-```bash
-# After Jovian completes (v4 → v5 → succ-v2):
-PK="0x..." ./exec-basefee.sh
 ```
 
 ### `exec-mocked.sh`
@@ -266,16 +229,17 @@ The Version Matrix names the topology for each version. What they mean:
 |---|---|---|
 | 3-tier (GC) | Grand Child → Council → cLabs, then Parent executes | historical mainnet versions, mainnet succ-v220 (Mento signed via the Grand Child Safe) |
 | 2-tier | Council → cLabs, then Parent executes | current mainnet, all Sepolia |
+| cLabs only | cLabs executes directly (6-of-8), as a call or delegatecall per the version's `OPERATION` | mainnet basefee, remove-challenger, dynamic-fee-zodiac |
 | Safe (1-of-1) | deployer signs and executes directly, no approval chain | chaos, havoc |
 
-`exec-basefee.sh` executes straight through the cLabs Safe (6-of-8, no Parent/Council chain). `exec-mocked.sh` mirrors the 2-tier flow against mocked signers.
+`exec-mocked.sh` mirrors the 2-tier flow against mocked signers.
 
 ## Transaction Parameters
 
 ### Common Parameters
 
 - **Value**: 0 ETH
-- **Operation**: 1 (delegatecall) for OPCM/Multicall3 calls; 0 (call) for nested-Safe `approveHash` calls
+- **Operation**: 1 (delegatecall) for OPCM/Multicall3 calls; 0 (call) for nested-Safe `approveHash` calls and `remove-challenger`
 - **Safe Tx Gas**: 0 (unlimited)
 - **Base Gas**: 0
 - **Gas Price**: 0
@@ -284,10 +248,12 @@ The Version Matrix names the topology for each version. What they mean:
 
 ### Calldata Structure
 
-Two formats are used depending on the upgrade:
+Four formats are used depending on the upgrade:
 
 - **OPCM upgrade** (selector `0xa4589780`, used by v2/v3/v4/v5): `[chain configs array] + [system config proxy] + [proxy admin] + [prestate hash]`
-- **Multicall3 `aggregate3`** (selector `0x82ad56cb`, used by all succ-* and basefee): batched calls (e.g., `DGF.setImplementation`, `SystemConfig.transferOwnership`)
+- **Multicall3 `aggregate3`** (selector `0x82ad56cb`, used by all succ-* and eigenda-cert-v3): batched calls (e.g., `DGF.setImplementation`, `SystemConfig.transferOwnership`)
+- **MultiSendCallOnly `multiSend`** (selector `0x8d80ff0a`, used by basefee and dynamic-fee-zodiac): packed calls (e.g., `SystemConfig.setMinBaseFee`, Zodiac Roles setup from `scripts/setup-zodiac-roles.sh`)
+- **Direct call** (used by remove-challenger): `AccessManager.setChallenger`, no batch
 
 On chaos the calldata is not hardcoded; it is built dynamically at runtime — from `OPCM_ADDRESS` for the v4/v5 OPCM `upgrade`, or from `SUCCINCT_IMPL` for the succ-v2 Multicall3 `aggregate3`.
 
