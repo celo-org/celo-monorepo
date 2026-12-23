@@ -19,9 +19,12 @@ echo
 printf "%-8s %-44s %-26s %s\n" "SYMBOL" "ADDRESS" "RAW" "FORMATTED"
 printf "%-8s %-44s %-26s %s\n" "------" "-------" "---" "---------"
 
+CURRENCIES=$(resolve_fee_currencies || true)
+[ -z "$CURRENCIES" ] && echo "No fee currencies found. Set FEE_CURRENCIES or check DIRECTORY." && exit 1;
+
 ZEROES=0
 TOTAL=0
-for currency in $(resolve_fee_currencies); do
+for currency in $CURRENCIES; do
   TOTAL=$((TOTAL + 1))
   symbol=$(token_symbol "$currency")
   raw=$(token_balance "$currency" "$FEE_VAULT")
