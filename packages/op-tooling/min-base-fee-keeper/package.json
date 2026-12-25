@@ -14,10 +14,14 @@
     "keeper": "node dist/index.js"
   },
   "dependencies": {
+    "@valora/viem-account-hsm-gcp": "1.2.19",
     "viem": "^2.58.11"
   },
   "devDependencies": {
     "@types/node": "^22.20.5",
     "typescript": "^5.9.3"
+  },
+  "resolutions": {
+    "glob": "14.0.9"
   }
 }
