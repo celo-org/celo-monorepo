@@ -64,12 +64,12 @@ export const determineNextVersion = (
     const lastVersion = getPreviousVersion(npmPackage, DAILY_RELEASE_TAG, 'latest')
     const lastVersionSemVer = new SemVer(lastVersion)
 
-    const firstCanaryOfMajor = lastVersionSemVer.major !== major
-    nextVersion = lastVersionSemVer.inc(
-      firstCanaryOfMajor ? 'premajor' : 'prerelease',
-      DAILY_RELEASE_TAG
-    )
-    nextVersion.major = major
+    // The canary tag can be any number of majors away from the branch, so the first canary is
+    // built from the branch major instead of being incremented from the last version.
+    nextVersion =
+      lastVersionSemVer.major === major
+        ? lastVersionSemVer.inc('prerelease', DAILY_RELEASE_TAG)
+        : new SemVer(`${major}.0.0-${DAILY_RELEASE_TAG}.0`)
   } else if (isValidNpmTag(npmTag)) {
     const lastVersion = getPreviousVersion(npmPackage, npmTag, DAILY_RELEASE_TAG)
     nextVersion = new SemVer(lastVersion).inc('prerelease', npmTag)
