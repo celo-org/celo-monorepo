@@ -156,6 +156,43 @@ describe('utils', () => {
       expect(retrieveReleaseInformation(nextVersion!)).toEqual(['12.0.0-canary.0', 'canary'])
     })
 
+    describe('when the canary tag is on another major than the release branch', () => {
+      const mockDistTags = (latest: string, canary: string) =>
+        execSyncMock.mockImplementation((command: string) =>
+          command.includes('@latest') ? latest : canary
+        )
+
+      it.each([
+        ['more than one major behind', '17.0.4', '14.0.0-canary.5'],
+        ['one major behind', '17.0.4', '17.0.0-canary.0'],
+        ['ahead', '17.0.4', '19.0.0-canary.2'],
+      ])('starts the canaries of the branch major when canary is %s', (_, latest, canary) => {
+        mockDistTags(latest, canary)
+
+        const nextVersion = determineNextVersion(
+          '',
+          'release/core-contracts/18',
+          '@celo/contracts',
+          ''
+        )
+
+        expect(retrieveReleaseInformation(nextVersion!)).toEqual(['18.0.0-canary.0', 'canary'])
+      })
+
+      it('bumps the canary once it is on the branch major', () => {
+        mockDistTags('17.0.4', '18.0.0-canary.0')
+
+        const nextVersion = determineNextVersion(
+          '',
+          'release/core-contracts/18',
+          '@celo/contracts',
+          ''
+        )
+
+        expect(retrieveReleaseInformation(nextVersion!)).toEqual(['18.0.0-canary.1', 'canary'])
+      })
+    })
+
     it("determines based on manually provided npm tag that already exists, doesn't fallback to 'canary'", () => {
       execSyncMock.mockImplementationOnce(() => {
         return '10.2.4-alpha.0'
